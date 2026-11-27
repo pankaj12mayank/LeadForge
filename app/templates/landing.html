@@ -1,151 +1,112 @@
 {% extends "layouts/public.html" %}
-{% block title %}LeadForge — Scored Lead Lists From One Sentence{% endblock %}
+{% set c = cms() %}
+{% block title %}{{ c.seo.title }}{% endblock %}
 
 {% block content %}
 <!-- NAVBAR -->
-<nav style="border-bottom:1px solid var(--line);background:var(--surf);position:sticky;top:0;z-index:100;backdrop-filter:blur(8px);">
-  <div style="max-width:1200px;margin:0 auto;padding:16px 24px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;">
-    <!-- Logo -->
-    <a href="/" style="display:flex;align-items:center;gap:12px;text-decoration:none;" aria-label="LeadForge home">
+<nav class="lf-public-nav">
+  <div class="lf-public-container lf-nav-inner">
+    <a href="/" class="lf-brand" aria-label="{{ c.site.name }} home">
       <svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true" class="lf-logo">
         <rect width="40" height="40" rx="10" fill="var(--acc)"></rect>
         <path d="M8 10h24v6H8z" fill="var(--accfg)"></path>
         <path d="M11 18h18l-5 8v3h-8v-3z" fill="var(--accfg)"></path>
         <rect x="12" y="31" width="16" height="3" rx="1.5" fill="var(--accfg)"></rect>
       </svg>
-      <span class="disp" style="font-weight:700;font-size:22px;color:var(--fg);letter-spacing:-0.03em;">LeadForge</span>
+      <span class="disp">{{ c.site.name }}</span>
     </a>
 
-    <!-- Nav links -->
-    <div style="display:flex;align-items:center;gap:24px;font-weight:600;font-size:14px;">
-      <a class="lf-link" href="#how" style="color:var(--mut);">How it works</a>
-      <a class="lf-link" href="#features" style="color:var(--mut);">Features</a>
-      <a class="lf-link" href="#pricing" style="color:var(--mut);">Pricing</a>
-      <a class="lf-link" href="#faq" style="color:var(--mut);">FAQ</a>
+    <div class="lf-nav-links">
+      <a class="lf-link" href="#how">How it works</a>
+      <a class="lf-link" href="#features">Features</a>
+      <a class="lf-link" href="#pricing">Pricing</a>
+      <a class="lf-link" href="/blog">Blog</a>
+      <a class="lf-link" href="#faq">FAQ</a>
     </div>
 
-    <!-- Right actions -->
-    <div style="display:flex;align-items:center;gap:12px;">
-      <!-- Theme toggle -->
-      <button class="lf-btn lf-ghost" onclick="lfToggleTheme()" aria-label="Toggle light and dark theme" style="width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surf);color:var(--fg);display:flex;align-items:center;justify-content:center;">
+    <div class="lf-nav-actions">
+      <button class="lf-btn lf-ghost lf-icon-btn" onclick="lfToggleTheme()" aria-label="Toggle light and dark theme">
         <svg class="lf-theme-icon-sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:none;"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
         <svg class="lf-theme-icon-moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
       </button>
-
       {% if user %}
-      <a href="/dashboard" class="lf-btn" style="padding:11px 18px;border-radius:12px;border:0;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;text-decoration:none;">Dashboard</a>
-      {% else %}
-      <a href="/auth/login" class="lf-btn lf-ghost" style="padding:11px 18px;border-radius:12px;border:1px solid var(--line);background:var(--surf2);color:var(--fg);font-weight:700;font-size:14px;min-height:44px;text-decoration:none;">Sign in</a>
-      <a href="/auth/signup" class="lf-btn" style="padding:11px 18px;border-radius:12px;border:0;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;text-decoration:none;">Start free trial</a>
+      <a href="{{ workspace_url }}" class="lf-btn lf-btn-secondary lf-nav-cta">{{ 'Admin' if user_is_system_owner else 'Dashboard' }}</a>
+      <form action="/auth/logout" method="post" style="margin:0;">
+        <button type="submit" class="lf-btn lf-ghost lf-nav-cta" style="padding:11px 16px;">Log out</button>
+      </form>
       {% endif %}
+      <a href="/auth/login" class="lf-btn lf-ghost lf-nav-cta">Sign in</a>
+      <a href="{{ c.hero.primary_href }}" class="lf-btn lf-nav-cta lf-nav-cta-primary lf-primary-btn">{{ c.hero.primary_cta }}</a>
     </div>
   </div>
 </nav>
 
 <!-- HERO -->
-<section style="max-width:1200px;margin:0 auto;padding:72px 24px 88px;display:flex;flex-wrap:wrap;gap:48px;align-items:center;">
-  <!-- Left column -->
-  <div style="flex:1 1 500px;min-width:0;">
-    <div style="display:inline-flex;align-items:center;gap:10px;padding:6px 14px;border:1px solid var(--line);border-radius:999px;background:var(--surf);font-size:13px;font-weight:700;color:var(--fg);">
-      <span class="lf-dot" style="width:8px;height:8px;border-radius:50%;background:var(--acc);"></span>
-      <span>Natural-language lead sourcing</span>
-    </div>
+<section class="lf-container-section lf-hero">
+  <div class="lf-hero-copy">
+    <div class="lf-eyebrow"><span class="lf-dot"></span>{{ c.hero.eyebrow }}</div>
 
-    <h1 style="font-size:clamp(36px, 5.2vw, 56px);line-height:1.06;margin:20px 0 0;font-weight:700;color:var(--fg);letter-spacing:-0.03em;">
-      Describe who you sell to.<br>Get a scored lead list.
-    </h1>
+    <h1>{{ c.hero.title }}<br><span style="color:var(--acc);">{{ c.hero.accent }}</span></h1>
 
-    <p style="font-size:17px;line-height:1.6;color:var(--mut);margin:20px 0 0;max-width:540px;">
-      Type one sentence. LeadForge plans the search, runs sources in parallel, removes duplicates, enriches contacts and scores every lead for fit.
-    </p>
+    <p class="lf-lead">{{ c.hero.subtitle }}</p>
 
-    <!-- Interactive Prompt Box -->
-    <form action="/auth/signup" method="get" style="margin-top:32px;padding:8px;border:1px solid var(--line);background:var(--surf);border-radius:18px;box-shadow:var(--shadow);display:flex;flex-wrap:wrap;gap:10px;align-items:center;max-width:620px;">
+    <form action="/auth/signup" method="get" class="lf-prompt">
       <label for="hero-query" class="sr-only">Describe your ideal leads</label>
-      <input id="hero-query" name="q" placeholder="India fintech startups whose founders do manual reporting"
-        style="flex:1 1 240px;min-width:0;border:0;background:transparent;color:var(--fg);font-size:15px;padding:12px 14px;outline:none;min-height:44px;box-sizing:border-box;">
-      
-      <div class="lf-dropdown-wrapper" style="position:relative;">
-        <button type="button" class="lf-btn lf-ghost" onclick="lfToggleDropdown('hero-count-dropdown', event)" aria-expanded="false" style="display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid var(--line);background:var(--surf2);color:var(--fg);border-radius:12px;font-weight:700;font-size:14px;min-height:44px;">
+      <input id="hero-query" name="q" placeholder="India fintech startups whose founders do manual reporting" class="lf-prompt-input">
+      <div class="lf-dropdown-wrapper">
+        <button type="button" class="lf-btn lf-ghost lf-prompt-count lf-dropdown-toggle" onclick="lfToggleDropdown('hero-count-dropdown', event)" aria-expanded="false" aria-controls="hero-count-dropdown">
           <span id="hero-count-val" class="mono">20</span> leads
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
         </button>
-        <div id="hero-count-dropdown" class="lf-dropdown-menu lf-modal" style="display:none;position:absolute;right:0;top:calc(100% + 8px);z-index:40;min-width:140px;padding:6px;border:1px solid var(--line);background:var(--surf);border-radius:14px;box-shadow:var(--shadow-h);">
+        <div id="hero-count-dropdown" class="lf-dropdown-menu" role="listbox" aria-label="Lead count">
           {% for n in [10, 20, 50, 100] %}
-          <button type="button" class="lf-row" onclick="lfSetHeroCount('{{ n }}')" style="display:flex;width:100%;justify-content:space-between;align-items:center;padding:10px 12px;border:0;border-radius:9px;background:transparent;color:var(--fg);font-size:14px;font-weight:600;min-height:44px;cursor:pointer;">
-            <span><span class="mono">{{ n }}</span> leads</span>
-          </button>
+          <button type="button" class="lf-row lf-dropdown-item" onclick="lfSetHeroCount('{{ n }}')"><span><span class="mono">{{ n }}</span> leads</span></button>
           {% endfor %}
         </div>
       </div>
-
-      <button type="submit" class="lf-btn" style="padding:12px 22px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:15px;min-height:44px;">
-        Find leads
-      </button>
+      <button type="submit" class="lf-btn lf-prompt-submit lf-primary-btn">Find leads</button>
     </form>
 
-    <!-- Query sample pills -->
-    <div style="margin-top:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-      <span style="font-size:12px;color:var(--mut);font-weight:600;">Try:</span>
-      <button type="button" class="lf-btn lf-ghost mono" onclick="lfPickQuery(this.textContent)" style="padding:4px 10px;font-size:12px;border-radius:8px;border:1px solid var(--line);background:var(--surf2);color:var(--fg);min-height:30px;">Fintech founders in Mumbai</button>
-      <button type="button" class="lf-btn lf-ghost mono" onclick="lfPickQuery(this.textContent)" style="padding:4px 10px;font-size:12px;border-radius:8px;border:1px solid var(--line);background:var(--surf2);color:var(--fg);min-height:30px;">B2B SaaS VP Sales in US</button>
+    <div class="lf-pill-row">
+      <span class="lf-pill-label">Try:</span>
+      <button type="button" class="lf-pill" onclick="lfPickQuery(this.textContent)">Fintech founders in Mumbai</button>
+      <button type="button" class="lf-pill" onclick="lfPickQuery(this.textContent)">B2B SaaS VP Sales in US</button>
     </div>
 
-    <!-- Micro guarantees -->
-    <div style="margin-top:24px;display:flex;flex-wrap:wrap;gap:20px;font-size:13px;color:var(--mut);font-weight:600;">
-      <span>1 credit per lead delivered</span>
-      <span>&bull;</span>
-      <span>Unused credits refunded</span>
-      <span>&bull;</span>
-      <span>10 trial credits, 7 days</span>
+    <div class="lf-micro-guarantees">
+      {% for p in c.hero.proof %}<span>{{ p }}</span>{% if not loop.last %}<span class="lf-sep">&bull;</span>{% endif %}{% endfor %}
     </div>
   </div>
 
-  <!-- Right column: 3D Isometric Preview Scene -->
-  <div style="flex:1 1 440px;min-width:0;perspective:1400px;display:flex;justify-content:center;padding:24px 0;">
-    <div class="lf-scene" style="position:relative;width:420px;max-width:100%;height:440px;">
-      <!-- Layer 3 (Background shadow plate) -->
-      <div class="lf-l3" style="position:absolute;inset:34px -30px -34px 40px;transform:translateZ(-90px);border:1px solid var(--line);border-radius:22px;background:var(--surf2);"></div>
-      
-      <!-- Layer 2 (Middle card plate) -->
-      <div class="lf-l2" style="position:absolute;inset:16px -14px -16px 20px;transform:translateZ(-40px);border:1px solid var(--line);border-radius:22px;background:var(--surf);box-shadow:var(--shadow);">
-        <div style="padding:20px;display:flex;flex-direction:column;gap:10px;">
-          <div style="height:10px;width:46%;border-radius:6px;background:var(--line);"></div>
-          <div style="height:10px;width:70%;border-radius:6px;background:var(--line);"></div>
-        </div>
-      </div>
-
-      <!-- Layer 1 (Active foreground card) -->
-      <div class="lf-l1" style="position:absolute;inset:0;transform:translateZ(30px);border:1px solid var(--line);border-radius:22px;background:var(--surf);box-shadow:var(--shadow-h);padding:22px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
+  <div class="lf-hero-visual">
+    <div class="lf-scene">
+      <div class="lf-l3"></div>
+      <div class="lf-l2"><div class="lf-skeleton"><span style="width:46%"></span><span style="width:70%"></span></div></div>
+      <div class="lf-l1">
+        <div class="lf-preview-head">
           <div>
             <div class="disp" style="font-weight:700;font-size:16px;color:var(--fg);">Fintech founders, 20 leads</div>
             <div class="mono" style="font-size:12px;color:var(--mut);margin-top:3px;">6 sources planned</div>
           </div>
-          <span style="padding:4px 10px;border-radius:999px;background:var(--surf2);color:var(--ok);font-size:12px;font-weight:700;border:1px solid var(--line);">Done</span>
+          <span class="lf-status-pill">Done</span>
         </div>
-
-        <div style="height:6px;border-radius:4px;background:var(--surf2);overflow:hidden;">
-          <div style="width:100%;height:100%;background:var(--acc);"></div>
-        </div>
-
-        <!-- Sample Live Leads in Card -->
+        <div class="lf-progress-track"><span></span></div>
         {% set sample_leads = [
-          {'initial':'A', 'name':'Aarav K.', 'meta':'CEO, FinFlow • Mumbai', 'score':'92', 'tone':'var(--ok)'},
-          {'initial':'P', 'name':'Priya S.', 'meta':'CTO, DataScale • Bengaluru', 'score':'84', 'tone':'var(--ok)'},
-          {'initial':'R', 'name':'Rahul M.', 'meta':'Founder, PayLink • Delhi', 'score':'76', 'tone':'var(--acc2)'},
-          {'initial':'S', 'name':'Sneha R.', 'meta':'Head of Ops, Ledgify • Pune', 'score':'68', 'tone':'var(--acc2)'},
-          {'initial':'V', 'name':'Vikram J.', 'meta':'Director, NeoBank • Hyderabad', 'score':'54', 'tone':'var(--mut)'}
+          {'initial':'A', 'name':'Aarav K.', 'meta':'CEO, FinFlow - Mumbai', 'score':'92', 'tone':'var(--ok)'},
+          {'initial':'P', 'name':'Priya S.', 'meta':'CTO, DataScale - Bengaluru', 'score':'84', 'tone':'var(--ok)'},
+          {'initial':'R', 'name':'Rahul M.', 'meta':'Founder, PayLink - Delhi', 'score':'76', 'tone':'var(--acc2)'},
+          {'initial':'S', 'name':'Sneha R.', 'meta':'Head of Ops, Ledgify - Pune', 'score':'68', 'tone':'var(--acc2)'},
+          {'initial':'V', 'name':'Vikram J.', 'meta':'Director, NeoBank - Hyderabad', 'score':'54', 'tone':'var(--mut)'}
         ] %}
-        <div style="display:flex;flex-direction:column;gap:6px;">
+        <div class="lf-preview-leads">
           {% for l in sample_leads %}
-          <div class="lf-row" style="display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:12px;">
-            <div class="disp" style="width:34px;height:34px;border-radius:10px;background:var(--surf2);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;color:var(--acc);flex-shrink:0;">{{ l.initial }}</div>
-            <div style="flex:1;min-width:0;">
-              <div style="font-weight:700;font-size:13px;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ l.name }}</div>
-              <div style="font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ l.meta }}</div>
+          <div class="lf-row lf-preview-lead">
+            <div class="lf-avatar lf-avatar-sm">{{ l.initial }}</div>
+            <div class="lf-truncate">
+              <div class="lf-lead-name">{{ l.name }}</div>
+              <div class="lf-lead-meta">{{ l.meta }}</div>
             </div>
-            <div class="mono" style="font-weight:700;font-size:14px;color:{{ l.tone }};">{{ l.score }}</div>
+            <div class="mono lf-lead-score" style="color:{{ l.tone }};">{{ l.score }}</div>
           </div>
           {% endfor %}
         </div>
@@ -154,228 +115,220 @@
   </div>
 </section>
 
+<!-- GEO / AI ANSWER BLOCK -->
+<section class="lf-answer-band">
+  <div class="lf-public-container lf-answer-inner">
+    <div>
+      <div class="lf-section-label">AI-READY ANSWER</div>
+      <h2>{{ c.answers.question }}</h2>
+    </div>
+    <p>{{ c.geo.answer }}</p>
+  </div>
+</section>
+
 <!-- HOW IT WORKS -->
-<section id="how" style="background:var(--surf);border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:88px 24px;">
-  <div style="max-width:1200px;margin:0 auto;">
-    <div class="mono" style="font-size:13px;color:var(--acc);font-weight:600;letter-spacing:0.04em;">HOW IT WORKS</div>
-    <h2 style="font-size:clamp(28px, 4vw, 42px);margin:12px 0 0;font-weight:700;color:var(--fg);max-width:640px;letter-spacing:-0.02em;">
-      One sentence in. Six steps run for you.
-    </h2>
-    <div style="margin-top:44px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px;">
-      {% set steps = [
-        {'n':'01','t':'Plan','d':'AI analyzes your sentence into target sources, filters, and criteria.'},
-        {'n':'02','t':'Search','d':'Apollo, web queries, and Google Places run concurrently in parallel.'},
-        {'n':'03','t':'Merge','d':'Cross-source and existing org leads are deduplicated instantly.'},
-        {'n':'04','t':'Enrich','d':'Verified email waterfall: Apollo then Hunter then Skrapp.'},
-        {'n':'05','t':'Score','d':'0 to 100 AI relevance rating with hot, warm, and cold tiers.'},
-        {'n':'06','t':'Deliver','d':'Clean, actionable leads land right in your dashboard.'}
-      ] %}
-      {% for s in steps %}
-      <div class="lf-card" style="padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--bg);box-sizing:border-box;">
-        <div class="mono" style="font-size:14px;color:var(--acc);font-weight:700;">{{ s.n }}</div>
-        <h3 style="font-size:19px;margin:14px 0 8px;font-weight:700;color:var(--fg);">{{ s.t }}</h3>
-        <p style="margin:0;font-size:13px;line-height:1.55;color:var(--mut);">{{ s.d }}</p>
-      </div>
+<section id="how" class="lf-section lf-section-alt">
+  <div class="lf-public-container">
+    <div class="lf-section-label">HOW IT WORKS</div>
+    <h2 class="lf-section-title">{{ c.steps.title }}</h2>
+    <p class="lf-section-sub">{{ c.steps.subtitle }}</p>
+    <div class="lf-grid lf-grid-steps">
+      {% for s in c.steps['items'] %}
+      <article class="lf-card lf-step-card">
+        <div class="mono lf-step-no">{{ '%02d'|format(loop.index) }}</div>
+        <h3>{{ s.title }}</h3>
+        <p>{{ s.desc }}</p>
+      </article>
       {% endfor %}
     </div>
   </div>
 </section>
 
 <!-- FEATURES -->
-<section id="features" style="max-width:1200px;margin:0 auto;padding:96px 24px;">
-  <div class="mono" style="font-size:13px;color:var(--acc);font-weight:600;letter-spacing:0.04em;">FEATURES</div>
-  <h2 style="font-size:clamp(28px, 4vw, 42px);margin:12px 0 0;font-weight:700;color:var(--fg);max-width:640px;letter-spacing:-0.02em;">
-    Built for teams that need leads, not spreadsheets.
-  </h2>
-  <div style="margin-top:44px;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px;">
-    {% set feats = [
-      {'t':'Multi-source engine','d':'Apollo, search index, and Google Places queried in parallel for full coverage.'},
-      {'t':'Automatic deduplication','d':'Deduplicates across sources and against leads your team already owns.'},
-      {'t':'Waterfall enrichment','d':'Multi-provider cascade ensures high delivery and verified business emails.'},
-      {'t':'AI fit scoring','d':'Every lead scored 0 to 100 with hot, warm, and cold tiers so you contact the best first.'},
-      {'t':'Safe CSV and Excel export','d':'One-click download with automatic protection against spreadsheet formula injection.'},
-      {'t':'Organization isolation','d':'Complete multi-tenant isolation for team credits, leads, and subscriptions.'}
-    ] %}
-    {% for f in feats %}
-    <div class="lf-card" style="padding:28px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;">
-      <div style="width:44px;height:44px;border-radius:12px;background:var(--surf2);color:var(--acc);display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:700;">&#10003;</div>
-      <h3 style="font-size:18px;margin:16px 0 8px;font-weight:700;color:var(--fg);">{{ f.t }}</h3>
-      <p style="margin:0;font-size:14px;line-height:1.55;color:var(--mut);">{{ f.d }}</p>
+<section id="features" class="lf-section">
+  <div class="lf-public-container">
+    <div class="lf-section-label">FEATURES</div>
+    <h2 class="lf-section-title">{{ c.features.title }}</h2>
+    <p class="lf-section-sub">{{ c.features.subtitle }}</p>
+    <div class="lf-grid lf-grid-features">
+      {% for f in c.features['items'] %}
+      <article class="lf-card lf-feature-card">
+        <div class="lf-feature-icon">&#10003;</div>
+        <h3>{{ f.title }}</h3>
+        <p>{{ f.desc }}</p>
+      </article>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<!-- PROOF NUMBERS -->
+<section class="lf-section lf-section-alt">
+  <div class="lf-public-container lf-grid lf-grid-proof">
+    {% for item in c.proof['items'] %}
+    <div class="lf-proof-item">
+      <div class="disp lf-proof-value">{{ item.value }}</div>
+      <div class="lf-proof-label">{{ item.label }}</div>
     </div>
     {% endfor %}
   </div>
 </section>
 
-<!-- PRICING & GUARANTEE -->
-<section id="pricing" style="background:var(--surf);border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:96px 24px;">
-  <div style="max-width:1200px;margin:0 auto;">
-    <div style="text-align:center;max-width:640px;margin:0 auto;">
-      <div class="mono" style="font-size:13px;color:var(--acc);font-weight:600;letter-spacing:0.04em;">PRICING</div>
-      <h2 style="font-size:clamp(28px, 4vw, 42px);margin:12px 0 0;font-weight:700;color:var(--fg);letter-spacing:-0.02em;">
-        Pay only for leads that arrive.
-      </h2>
-      <p style="font-size:16px;color:var(--mut);margin:14px 0 0;line-height:1.6;">
-        1 credit equals 1 delivered lead. Unused credits are refunded when a job completes.
-      </p>
+<!-- PROBLEM -->
+<section class="lf-section">
+  <div class="lf-public-container">
+    <div class="lf-section-label">THE PROBLEM</div>
+    <h2 class="lf-section-title">{{ c.problem.title }}</h2>
+    <p class="lf-section-sub">{{ c.problem.subtitle }}</p>
+    <div class="lf-grid lf-grid-features">
+      {% for item in c.problem['items'] %}
+      <article class="lf-card lf-feature-card lf-problem-card">
+        <h3>{{ item.title }}</h3>
+        <p>{{ item.desc }}</p>
+      </article>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<!-- PRICING + COMPARISON -->
+<section id="pricing" class="lf-section lf-section-alt">
+  <div class="lf-public-container">
+    <div class="lf-center">
+      <div class="lf-section-label">PRICING</div>
+      <h2 class="lf-section-title">Pay only for leads that arrive.</h2>
+      <p class="lf-section-sub">1 credit equals 1 delivered lead. Unused credits are refunded when a job completes.</p>
     </div>
 
-    <!-- 3D Bar Comparison Section from Design -->
-    <div style="margin:56px auto 72px;max-width:800px;padding:36px;border:1px solid var(--line);border-radius:24px;background:var(--bg);box-shadow:var(--shadow);">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+    <div class="lf-comparison">
+      <div class="lf-comparison-head">
         <div>
-          <div style="font-size:17px;font-weight:700;color:var(--fg);">Cost comparison per 100 enriched leads</div>
-          <div style="font-size:13px;color:var(--mut);margin-top:2px;">Traditional scrapers vs. LeadForge verified delivery</div>
+          <div class="lf-comparison-title">Cost comparison per 100 enriched leads</div>
+          <div class="lf-comparison-sub">{{ c.comparison.subtitle }}</div>
         </div>
-        <span class="mono" style="font-size:12px;color:var(--acc);font-weight:600;">Transparent pricing</span>
+        <span class="mono lf-comparison-badge">Transparent pricing</span>
       </div>
-
-      <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;margin-top:20px;">
-        <div class="lf-stage" style="display:flex;align-items:flex-end;justify-content:center;gap:64px;padding:60px 40px 0;border-bottom:2px solid var(--line);min-height:220px;width:max-content;margin:0 auto;">
-          <div style="display:flex;flex-direction:column;align-items:center;gap:10px;">
-            <div class="lf-bar" data-tip="Legacy scrapers: ~&#8377;18,000/mo" style="--h:140px;--d:0s;--c:var(--mut);"><span class="lf-bt"></span><span class="lf-bs"></span></div>
-            <span class="mono" style="font-size:13px;color:var(--mut);font-weight:600;">Legacy Scraper</span>
+      <div class="lf-chart-scroll">
+        <div class="lf-stage">
+          {% for row in c.comparison.rows[:3] %}
+          <div class="lf-chart-col">
+            <div class="lf-bar" data-tip="{{ row.legacy }} / {{ row.leadforge }}" style="--h:{{ 140 - (loop.index0 * 47) }}px;--d:{{ (loop.index0 * 0.15) }}s;--c:{{ 'var(--mut)' if loop.index0 == 0 else ('var(--acc2)' if loop.index0 == 1 else 'var(--acc)') }};"><span class="lf-bt"></span><span class="lf-bs"></span></div>
+            <span class="mono lf-chart-label">{{ ['Legacy Scraper','Manual VA','LeadForge'][loop.index0] }}</span>
           </div>
-          <div style="display:flex;flex-direction:column;align-items:center;gap:10px;">
-            <div class="lf-bar" data-tip="Manual VA: ~&#8377;12,000/mo" style="--h:90px;--d:0.15s;--c:var(--acc2);"><span class="lf-bt"></span><span class="lf-bs"></span></div>
-            <span class="mono" style="font-size:13px;color:var(--acc2);font-weight:600;">Manual VA</span>
-          </div>
-          <div style="display:flex;flex-direction:column;align-items:center;gap:10px;">
-            <div class="lf-bar" data-tip="LeadForge: [PRICE]" style="--h:45px;--d:0.3s;--c:var(--acc);"><span class="lf-bt"></span><span class="lf-bs"></span></div>
-            <span class="mono" style="font-size:13px;color:var(--acc);font-weight:700;">LeadForge</span>
-          </div>
+          {% endfor %}
         </div>
       </div>
     </div>
 
-    <!-- Plan Cards -->
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px;max-width:900px;margin:0 auto;">
-      {% set plan_list = plans if plans else [
-        {'code':'starter','name':'Starter','price_inr':0,'monthly_credits':50,'seats':1,'features':{'sources':['apollo','websearch']}},
-        {'code':'pro','name':'Pro','price_inr':0,'monthly_credits':300,'seats':5,'features':{'sources':['apollo','websearch','places'],'openers':True,'api':True}}
-      ] %}
-
+    <div class="lf-grid lf-grid-plans">
+      {% set plan_list = plans if plans else [] %}
       {% for p in plan_list %}
       {% set is_pro = (p.code == 'pro') %}
-      <div class="lf-card" style="padding:36px;border:1px solid {{ 'var(--acc)' if is_pro else 'var(--line)' }};border-radius:24px;background:var(--bg);box-shadow:{{ 'var(--shadow-h)' if is_pro else 'var(--shadow)' }};display:flex;flex-direction:column;justify-content:space-between;gap:24px;position:relative;">
-        {% if is_pro %}
-        <span style="position:absolute;top:18px;right:18px;padding:4px 10px;border-radius:999px;background:var(--acc);color:var(--accfg);font-size:12px;font-weight:700;">RECOMMENDED</span>
-        {% endif %}
-
+      <article class="lf-card lf-plan-card {{ 'lf-plan-pro' if is_pro else '' }}">
+        {% if is_pro %}<span class="lf-plan-badge">RECOMMENDED</span>{% endif %}
         <div>
-          <h3 style="font-size:22px;margin:0;font-weight:700;color:var(--fg);">{{ p.name }}</h3>
-          <div style="display:flex;align-items:baseline;gap:6px;margin-top:14px;">
-            <span class="disp" style="font-size:40px;font-weight:700;color:var(--fg);">&#8377;[PRICE]</span>
-            <span style="font-size:14px;color:var(--mut);">/ month</span>
-          </div>
-
-          <div style="margin-top:20px;padding:12px 16px;border-radius:12px;background:var(--surf2);border:1px solid var(--line);font-size:13px;font-weight:700;color:var(--fg);">
-            <span class="mono">{{ p.monthly_credits }}</span> credits / mo &bull; <span class="mono">{{ p.seats }}</span> seat{{ 's' if p.seats != 1 else '' }}
-          </div>
-
-          <ul style="margin:24px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:12px;font-size:14px;color:var(--mut);">
-            {% if is_pro %}
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> All Starter sources + Google Places</li>
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> AI personalized outreach openers</li>
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Full REST API access</li>
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Saved recurring searches</li>
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Up to {{ p.seats }} team seats</li>
-            {% else %}
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Apollo + Web search sources</li>
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Standard AI scoring &amp; dedupe</li>
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> CSV &amp; Excel downloads</li>
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> {{ p.seats }} team seat</li>
-            {% endif %}
+          <h3>{{ p.name }}</h3>
+          <div class="lf-price"><span class="disp">&#8377;{{ p.price_inr }}</span><span>/ month</span></div>
+          <div class="lf-plan-meta"><span class="mono">{{ p.monthly_credits }}</span> credits / mo &bull; <span class="mono">{{ p.seats }}</span> seat{{ 's' if p.seats != 1 else '' }}</div>
+          <ul class="lf-plan-list">
+            {% set f = p.features or {} %}
+            <li><span>&#10003;</span> Smart lead sourcing with automatic dedupe</li>
+            {% if f.scoring == 'full' %}<li><span>&#10003;</span> Explainable fit scoring with reasons</li>{% else %}<li><span>&#10003;</span> Essential fit scoring</li>{% endif %}
+            <li><span>&#10003;</span> CSV &amp; Excel downloads</li>
+            {% if f.saved_searches %}<li><span>&#10003;</span> Saved recurring searches</li>{% endif %}
+            {% if f.opener %}<li><span>&#10003;</span> AI outreach openers</li>{% endif %}
+            {% if f.api_access or f.api %}<li><span>&#10003;</span> REST API access</li>{% endif %}
+            <li><span>&#10003;</span> Up to {{ p.seats }} team seat{{ 's' if p.seats != 1 else '' }}</li>
           </ul>
         </div>
-
-        <a href="/auth/signup?plan={{ p.code }}" class="lf-btn {{ '' if is_pro else 'lf-ghost' }}"
-           style="width:100%;padding:14px;border-radius:12px;font-weight:700;font-size:15px;min-height:44px;text-align:center;text-decoration:none;
-           background:{{ 'var(--acc)' if is_pro else 'var(--surf2)' }};color:{{ 'var(--accfg)' if is_pro else 'var(--fg)' }};border:{{ '0' if is_pro else '1px solid var(--line)' }};">
+        <a href="/auth/signup?plan={{ p.code }}" class="lf-btn lf-plan-cta {{ 'lf-primary-btn' if is_pro else 'lf-ghost' }}">
           {{ 'Start Pro trial' if is_pro else 'Start free trial' }}
         </a>
-      </div>
+      </article>
       {% endfor %}
     </div>
   </div>
 </section>
 
 <!-- FAQ -->
-<section id="faq" style="max-width:800px;margin:0 auto;padding:96px 24px;">
-  <div class="mono" style="font-size:13px;color:var(--acc);font-weight:600;letter-spacing:0.04em;">FAQ</div>
-  <h2 style="font-size:clamp(28px, 4vw, 42px);margin:12px 0 0;font-weight:700;color:var(--fg);letter-spacing:-0.02em;">
-    Questions, answered
-  </h2>
-
-  <div style="margin-top:36px;display:flex;flex-direction:column;gap:12px;">
-    {% set faqs = [
-      {'q':'Is there a free trial?','a':'Yes. Every signup receives 10 trial credits valid for 7 days. No credit card is required to begin sourcing leads.'},
-      {'q':'How do credits work?','a':'1 credit equals 1 delivered lead. Credits are reserved when you launch a search and any unused credits are immediately refunded when the job completes.'},
-      {'q':'Can I change or upgrade my plan anytime?','a':'Yes. You can switch between Starter and Pro plans directly from your billing portal at any time.'}
-    ] %}
-    {% for f in faqs %}
-    <details class="lf-card" style="padding:20px 24px;border:1px solid var(--line);border-radius:16px;background:var(--surf);">
-      <summary style="font-size:16px;font-weight:700;color:var(--fg);cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;">
-        <span>{{ f.q }}</span>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" style="flex-shrink:0;"><path d="M6 9l6 6 6-6"></path></svg>
-      </summary>
-      <div style="font-size:14px;color:var(--mut);line-height:1.6;margin-top:12px;">{{ f.a }}</div>
-    </details>
-    {% endfor %}
+<section id="faq" class="lf-section">
+  <div class="lf-public-container lf-faq-wrap">
+    <div class="lf-section-label">FAQ</div>
+    <h2 class="lf-section-title">{{ c.faq.title }}</h2>
+    <p class="lf-section-sub">{{ c.faq.subtitle }}</p>
+    <div class="lf-faq-list">
+      {% for f in c.faq['items'] %}
+      <details class="lf-card lf-faq-item">
+        <summary><span>{{ f.q }}</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary>
+        <div>{{ f.a }}</div>
+      </details>
+      {% endfor %}
+    </div>
   </div>
 </section>
 
-<!-- BOTTOM CTA -->
-<section style="background:var(--surf);border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:80px 24px;text-align:center;">
-  <div style="max-width:640px;margin:0 auto;">
-    <h2 style="font-size:clamp(28px, 4vw, 40px);margin:0;font-weight:700;color:var(--fg);letter-spacing:-0.02em;">
-      Your first 20 leads are a sentence away.
-    </h2>
-    <p style="font-size:16px;color:var(--mut);margin:16px 0 28px;line-height:1.6;">
-      Create your free workspace in 30 seconds. 10 credits included.
-    </p>
-    <a href="/auth/signup" class="lf-btn" style="padding:14px 28px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:16px;min-height:48px;display:inline-flex;text-decoration:none;">
-      Start free trial
-    </a>
+<!-- LATEST ARTICLES -->
+<section class="lf-section">
+  <div class="lf-public-container">
+    <div class="lf-section-label">FROM THE BLOG</div>
+    <h2 class="lf-section-title">{{ c.blog.title }}</h2>
+    <p class="lf-section-sub">{{ c.blog.subtitle }}</p>
+    <div class="lf-grid lf-grid-blog">
+      {% for post in posts %}
+      <article class="lf-card lf-blog-card">
+        <div class="lf-blog-meta">{{ (post.published_at or post.created_at).strftime('%d %b %Y') }} &bull; {{ post.author }}</div>
+        <h3><a href="/blog/{{ post.slug }}" class="lf-link" style="color:var(--fg);">{{ post.title }}</a></h3>
+        <p class="lf-blog-excerpt">{{ post.excerpt }}</p>
+        <a href="/blog/{{ post.slug }}" class="lf-btn lf-ghost lf-blog-read">Read article &rarr;</a>
+      </article>
+      {% endfor %}
+    </div>
+    <p style="margin-top:24px;"><a href="/blog" class="lf-link" style="color:var(--acc);font-weight:700;">View all articles &rarr;</a></p>
+  </div>
+</section>
+
+<!-- FINAL CTA -->
+<section class="lf-section lf-section-alt lf-center">
+  <div class="lf-public-container">
+    <h2 class="lf-section-title">{{ c.final_cta.title }}</h2>
+    <p class="lf-section-sub">{{ c.final_cta.subtitle }}</p>
+    <a href="{{ c.final_cta.href }}" class="lf-btn lf-cta-button lf-primary-btn">{{ c.final_cta.cta }}</a>
   </div>
 </section>
 
 <!-- FOOTER -->
-<footer style="padding:48px 24px;max-width:1200px;margin:0 auto;box-sizing:border-box;">
-  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:20px;border-bottom:1px solid var(--line);padding-bottom:28px;">
-    <div style="display:flex;align-items:center;gap:10px;">
-      <svg width="28" height="28" viewBox="0 0 40 40" aria-hidden="true">
-        <rect width="40" height="40" rx="10" fill="var(--acc)"></rect>
-        <path d="M8 10h24v6H8z" fill="var(--accfg)"></path>
-        <path d="M11 18h18l-5 8v3h-8v-3z" fill="var(--accfg)"></path>
-        <rect x="12" y="31" width="16" height="3" rx="1.5" fill="var(--accfg)"></rect>
-      </svg>
-      <span class="disp" style="font-weight:700;font-size:18px;color:var(--fg);">LeadForge</span>
+<footer class="lf-public-footer">
+  <div class="lf-public-container">
+    <div class="lf-footer-top">
+      <div class="lf-brand">
+        <svg width="28" height="28" viewBox="0 0 40 40" aria-hidden="true">
+          <rect width="40" height="40" rx="10" fill="var(--acc)"></rect>
+          <path d="M8 10h24v6H8z" fill="var(--accfg)"></path>
+          <path d="M11 18h18l-5 8v3h-8v-3z" fill="var(--accfg)"></path>
+          <rect x="12" y="31" width="16" height="3" rx="1.5" fill="var(--accfg)"></rect>
+        </svg>
+        <span class="disp">{{ c.site.name }}</span>
+        <span class="lf-footer-blurb">{{ c.footer.blurb }}</span>
+      </div>
+      <div class="lf-footer-links">
+        {% for link in c.footer.links %}<a href="{{ link.href }}" class="lf-link">{{ link.label }}</a>{% endfor %}
+      </div>
     </div>
-    <div style="display:flex;gap:24px;font-size:13px;font-weight:600;color:var(--mut);">
-      <a href="/privacy" class="lf-link">Privacy</a>
-      <a href="/terms" class="lf-link">Terms</a>
-      <a href="/pricing" class="lf-link">Pricing</a>
-      <a href="/admin" class="lf-link">Admin panel</a>
+    <div class="lf-footer-bottom">
+      <span>{{ c.site.footer_note }}</span>
+      <span class="mono">&copy; {{ c.footer.copyright }} &middot; Powered by <strong style="color:var(--acc);">SSP</strong></span>
     </div>
-  </div>
-  <div style="margin-top:24px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;font-size:12px;color:var(--mut);">
-    <div>Leads sourced from verified third-party data providers. Multi-tenant org isolation.</div>
-    <div class="mono">&copy; LeadForge SaaS. All rights reserved.</div>
   </div>
 </footer>
 
 <script>
   function lfSetHeroCount(n) {
     document.getElementById('hero-count-val').textContent = n;
-    var dd = document.getElementById('hero-count-dropdown');
-    if (dd) dd.style.display = 'none';
+    window.lfCloseAllDropdowns();
   }
   function lfPickQuery(txt) {
     var q = document.getElementById('hero-query');
-    if (q) {
-      q.value = txt.trim();
-      q.focus();
-    }
+    if (q) { q.value = txt.trim(); q.focus(); }
   }
 </script>
 {% endblock %}

@@ -1,0 +1,114 @@
+{% extends "layouts/admin.html" %}
+{% set active_page = 'blog' %}
+{% block title %}{{ 'Edit Article' if post else 'New Article' }} — LeadForge{% endblock %}
+
+{% block content %}
+<div class="lf-view" style="display:flex;flex-direction:column;gap:20px;max-width:100%;box-sizing:border-box;">
+
+  <form method="post" action="{{ '/admin/blog/' ~ post.id ~ '/update' if post else '/admin/blog/new' }}"
+        class="lf-card"
+        style="box-sizing:border-box;max-width:100%;padding:24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:20px;">
+
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-bottom:16px;">
+      <div style="min-width:0;">
+        <h2 style="margin:0;font-size:19px;font-weight:700;color:var(--fg);">{{ 'Edit article' if post else 'New article' }}</h2>
+        <div style="margin-top:4px;font-size:13px;color:var(--mut);">Markdown is supported in the article body.</div>
+      </div>
+      <a href="/admin/blog" class="lf-btn lf-ghost"
+         style="padding:9px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-size:13px;font-weight:700;min-height:40px;text-decoration:none;">Back to list</a>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px;width:100%;max-width:100%;box-sizing:border-box;">
+
+      <!-- Title -->
+      <div style="min-width:0;">
+        <label for="blog-title" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Title <span style="color:var(--bad);">*</span></label>
+        <input id="blog-title" name="title" type="text" class="lf-in" required value="{{ post.title if post else '' }}"
+               style="margin-top:6px;width:100%;max-width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
+      </div>
+
+      <!-- Slug -->
+      <div style="min-width:0;">
+        <label for="blog-slug" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Slug</label>
+        <input id="blog-slug" name="slug" type="text" class="lf-in mono" value="{{ post.slug if post else '' }}" placeholder="derived-from-title"
+               style="margin-top:6px;width:100%;max-width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
+        <div style="margin-top:5px;font-size:12px;color:var(--mut);">Leave blank to generate from the title. Duplicates get a numeric suffix.</div>
+      </div>
+
+      <!-- Excerpt -->
+      <div style="grid-column:1/-1;min-width:0;">
+        <label for="blog-excerpt" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Excerpt</label>
+        <textarea id="blog-excerpt" name="excerpt" class="lf-in" rows="3"
+                  style="margin-top:6px;width:100%;max-width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;line-height:1.55;resize:vertical;font-family:inherit;">{{ post.excerpt if post else '' }}</textarea>
+        <div style="margin-top:5px;font-size:12px;color:var(--mut);">Short summary shown on the blog index and in search results.</div>
+      </div>
+
+      <!-- Body -->
+      <div style="grid-column:1/-1;min-width:0;">
+        <label for="blog-body" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Body (Markdown)</label>
+        <textarea id="blog-body" name="body" class="lf-in mono" rows="18"
+                  style="margin-top:6px;width:100%;max-width:100%;box-sizing:border-box;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;line-height:1.65;resize:vertical;font-family:inherit;"
+                  spellcheck="false">{{ post_body }}</textarea>
+      </div>
+
+      <!-- Cover URL -->
+      <div style="min-width:0;">
+        <label for="blog-cover" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Cover image URL</label>
+        <input id="blog-cover" name="cover_url" type="text" class="lf-in" value="{{ post.cover_url or '' if post else '' }}" placeholder="https://..."
+               style="margin-top:6px;width:100%;max-width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
+      </div>
+
+      <!-- Author -->
+      <div style="min-width:0;">
+        <label for="blog-author" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Author</label>
+        <input id="blog-author" name="author" type="text" class="lf-in" value="{{ post.author if post else 'LeadForge Team' }}"
+               style="margin-top:6px;width:100%;max-width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
+      </div>
+
+      <!-- Tags -->
+      <div style="grid-column:1/-1;min-width:0;">
+        <label for="blog-tags" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Tags</label>
+        <input id="blog-tags" name="tags" type="text" class="lf-in" value="{{ (post.tags or [])|join(', ') if post else '' }}" placeholder="lead sourcing, scoring, sales"
+               style="margin-top:6px;width:100%;max-width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
+        <div style="margin-top:5px;font-size:12px;color:var(--mut);">Comma separated.</div>
+      </div>
+
+      <!-- Meta title -->
+      <div style="min-width:0;">
+        <label for="blog-meta-title" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Meta title</label>
+        <input id="blog-meta-title" name="meta_title" type="text" class="lf-in" value="{{ post.meta_title or '' if post else '' }}"
+               style="margin-top:6px;width:100%;max-width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
+      </div>
+
+      <!-- Meta description -->
+      <div style="grid-column:1/-1;min-width:0;">
+        <label for="blog-meta-desc" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Meta description</label>
+        <textarea id="blog-meta-desc" name="meta_description" class="lf-in" rows="3"
+                  style="margin-top:6px;width:100%;max-width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;line-height:1.55;resize:vertical;font-family:inherit;">{{ post.meta_description or '' if post else '' }}</textarea>
+      </div>
+
+      <!-- Published toggle -->
+      <div style="grid-column:1/-1;min-width:0;">
+        <label for="blog-published" style="display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700;color:var(--fg);cursor:pointer;">
+          <input id="blog-published" name="is_published" type="checkbox" value="on" {{ 'checked' if post and post.is_published else '' }}
+                 style="width:18px;height:18px;accent-color:var(--acc);box-sizing:border-box;max-width:100%;">
+          Publish this article now
+        </label>
+        <div style="margin-top:5px;font-size:12px;color:var(--mut);">Unchecking moves the article back to draft and clears its publish date.</div>
+      </div>
+
+    </div>
+
+    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;border-top:1px solid var(--line);padding-top:16px;">
+      <button type="submit" class="lf-btn"
+              style="padding:12px 22px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;cursor:pointer;">
+        {{ 'Save changes' if post else 'Create article' }}
+      </button>
+      <a href="/admin/blog" class="lf-btn lf-ghost"
+         style="padding:12px 18px;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--mut);font-size:14px;font-weight:700;min-height:44px;text-decoration:none;">Cancel</a>
+    </div>
+
+  </form>
+
+</div>
+{% endblock %}

@@ -7,5 +7,5 @@ git reset --hard HEAD~1
 "$APP_DIR/venv/bin/pip" install -r requirements.txt
 "$APP_DIR/venv/bin/alembic" upgrade head
 "$APP_DIR/venv/bin/python" -m scripts.seed
-systemctl restart leadforge-web leadforge-worker
+systemctl restart leadforge-web
 echo "rolled back and restarted"

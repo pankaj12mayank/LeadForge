@@ -1,0 +1,60 @@
+{% extends "layouts/public.html" %}
+{% set c = cms() %}
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block content %}
+<nav class="lf-public-nav">
+  <div class="lf-public-container lf-nav-inner">
+    <a href="/" class="lf-brand" aria-label="Home">
+      <svg width="32" height="32" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="var(--acc)"></rect><path d="M8 10h24v6H8z" fill="var(--accfg)"></path><path d="M11 18h18l-5 8v3h-8v-3z" fill="var(--accfg)"></path><rect x="12" y="31" width="16" height="3" rx="1.5" fill="var(--accfg)"></rect></svg>
+      <span class="disp">{{ c.site.name }}</span>
+    </a>
+    <div class="lf-nav-links">
+      <a class="lf-link" href="/">Home</a>
+      <a class="lf-link" href="/blog">Blog</a>
+      <a class="lf-link" href="/#pricing">Pricing</a>
+    </div>
+    <div class="lf-nav-actions"><a href="/auth/signup" class="lf-btn lf-nav-cta lf-nav-cta-primary lf-primary-btn">Start free trial</a></div>
+  </div>
+</nav>
+
+<article class="lf-section">
+  <div class="lf-public-container lf-article-wrap">
+    <a href="/blog" class="lf-link lf-back-link">&larr; All articles</a>
+    <div class="lf-section-label">{{ date }} &bull; {{ article.author }}</div>
+    <h1 class="lf-section-title">{{ article.title }}</h1>
+    <p class="lf-section-sub">{{ article.excerpt }}</p>
+    {% if article.cover_url %}<img src="{{ article.cover_url }}" alt="{{ article.title }}" class="lf-blog-cover lf-article-cover" loading="lazy">{% endif %}
+    <div class="lf-prose">{{ body_html|safe }}</div>
+    <div class="lf-blog-tags">{% for tag in article.tags %}<span class="lf-tag">{{ tag }}</span>{% endfor %}</div>
+
+    <div class="lf-article-cta lf-card">
+      <h2>Ready to build your list?</h2>
+      <p>Describe your ideal customer in one sentence and get a scored lead list today.</p>
+      <a href="/auth/signup" class="lf-btn lf-cta-button lf-primary-btn">Start free trial</a>
+    </div>
+
+    {% if related %}
+    <div class="lf-related">
+      <h2>More from the blog</h2>
+      <div class="lf-grid lf-grid-blog">
+        {% for post in related %}
+        <div class="lf-card lf-blog-card">
+          <div class="lf-blog-meta">{{ (post.published_at or post.created_at).strftime('%d %b %Y') }}</div>
+          <h3><a href="/blog/{{ post.slug }}" class="lf-link" style="color:var(--fg);">{{ post.title }}</a></h3>
+          <p>{{ post.excerpt }}</p>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</article>
+
+<footer class="lf-public-footer">
+  <div class="lf-public-container lf-footer-bottom">
+    <span>{{ c.site.footer_note }}</span>
+    <span class="mono">&copy; {{ c.footer.copyright }} &middot; Powered by <strong style="color:var(--acc);">SSP</strong></span>
+  </div>
+</footer>
+{% endblock %}

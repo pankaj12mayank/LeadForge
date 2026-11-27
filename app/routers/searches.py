@@ -11,6 +11,7 @@ from app.config import settings
 from app.db import get_db
 from app.models import Job, JobStatus, Plan, Search, Subscription
 from app.services.quota import get_credits, has_credits
+from app.responses import not_found, redirect_with_toast
 
 router = APIRouter()
 
@@ -55,8 +56,11 @@ def create_search(
 ):
     target_count = max(1, min(target_count, 500))
     if not has_credits(org_id, target_count, db):
-        return HTMLResponse(
-            "Insufficient credits", status_code=400, headers={"HX-Redirect": "/searches"}
+        return redirect_with_toast(
+            "/searches",
+            f"You need {target_count} credits for that search, but your balance is lower.",
+            "bad",
+            "Insufficient credits",
         )
     search = Search(org_id=org_id, user_id=user.id, query=query)
     db.add(search)
@@ -78,7 +82,7 @@ def create_search(
 def job_page(request: Request, job_id: int, user=Depends(require_user), org_id: int = Depends(current_org_id), db: Session = Depends(get_db)):
     job = db.get(Job, job_id)
     if not job or job.org_id != org_id:
-        return HTMLResponse("Not found", status_code=404)
+        return not_found(request)
     credits = get_credits(org_id, db)
     sub = (
         db.query(Subscription)
@@ -99,5 +103,5 @@ def search_job_alias(job_id: int):
 def job_status(request: Request, job_id: int, user=Depends(require_user), org_id: int = Depends(current_org_id), db: Session = Depends(get_db)):
     job = db.get(Job, job_id)
     if not job or job.org_id != org_id:
-        return HTMLResponse("Not found", status_code=404)
+        return not_found(request)
     return _render(request, "job_status.html", job=job, settings=settings, user=user)

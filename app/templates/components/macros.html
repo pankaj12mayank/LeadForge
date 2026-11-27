@@ -5,28 +5,24 @@
 
 {# ── 1. BUTTON ───────────────────────────────────────────────────────────── #}
 {% macro button(text, type="button", variant="primary", href=None, disabled=False, icon=None, klass="", attrs="", id=None) %}
-{% set v_style = "" %}
-{% if variant == "primary" %}
-  {% set v_style = "background:var(--acc);color:var(--accfg);border:0;" %}
-{% elif variant == "secondary" %}
-  {% set v_style = "background:var(--surf2);color:var(--fg);border:1px solid var(--line);" %}
-{% elif variant == "ghost" %}
-  {% set v_style = "background:transparent;color:var(--fg);border:1px solid transparent;" %}
-{% elif variant == "ghost-border" %}
-  {% set v_style = "background:transparent;color:var(--fg);border:1px solid var(--line);" %}
-{% elif variant == "danger" or variant == "delete" %}
-  {% set v_style = "background:var(--bad);color:var(--badfg);border:0;" %}
-{% elif variant == "success" %}
-  {% set v_style = "background:var(--ok);color:var(--okfg);border:0;" %}
-{% endif %}
+{% set variant_class = {
+  "primary": "lf-btn-primary",
+  "secondary": "lf-btn-secondary",
+  "ghost": "lf-btn-ghost",
+  "ghost-border": "lf-btn-ghost-border",
+  "danger": "lf-btn-danger",
+  "delete": "lf-btn-danger",
+  "success": "lf-btn-success"
+}.get(variant, "lf-btn-secondary") %}
+{% set button_classes = "lf-btn " ~ variant_class ~ " " ~ klass %}
 
 {% if href and not disabled %}
-<a href="{{ href }}" class="lf-btn {{ 'lf-ghost' if 'ghost' in variant else '' }} {{ klass }}" {% if id %}id="{{ id }}"{% endif %} style="padding:11px 18px;border-radius:12px;font-weight:700;font-size:14px;min-height:44px;{{ v_style }}" role="button" {{ attrs|safe }}>
+<a href="{{ href }}" class="{{ button_classes }}" {% if id %}id="{{ id }}"{% endif %} style="padding:11px 18px;border-radius:12px;font-weight:700;font-size:14px;min-height:44px;" role="button" {{ attrs|safe }}>
   {% if icon %}{{ icon|safe }}{% endif %}
   <span>{{ text }}</span>
 </a>
 {% else %}
-<button type="{{ type }}" class="lf-btn {{ 'lf-ghost' if 'ghost' in variant else '' }} {{ klass }}" {% if id %}id="{{ id }}"{% endif %} {% if disabled %}disabled aria-disabled="true"{% endif %} style="padding:11px 18px;border-radius:12px;font-weight:700;font-size:14px;min-height:44px;{{ v_style }}" {{ attrs|safe }}>
+<button type="{{ type }}" class="{{ button_classes }}" {% if id %}id="{{ id }}"{% endif %} {% if disabled %}disabled aria-disabled="true"{% endif %} style="padding:11px 18px;border-radius:12px;font-weight:700;font-size:14px;min-height:44px;" {{ attrs|safe }}>
   {% if icon %}{{ icon|safe }}{% endif %}
   <span>{{ text }}</span>
 </button>
@@ -220,7 +216,7 @@
 {# ── 8. MODAL WRAPPER ─────────────────────────────────────────────────────── #}
 {% macro modal(id, title, body_content="", actions=None) %}
 <div id="{{ id }}" style="display:none;">
-  <div class="lf-modal" role="dialog" aria-modal="true" style="width:100%;max-width:440px;padding:28px;border-radius:22px;border:1px solid var(--line);background:var(--surf);box-shadow:var(--shadow-h);box-sizing:border-box;">
+  <div class="lf-modal-card" role="dialog" aria-modal="true" style="max-width:440px;">
     <h3 style="font-size:22px;margin:0;font-weight:700;color:var(--fg);">{{ title }}</h3>
     <div style="margin-top:14px;color:var(--mut);font-size:14px;line-height:1.6;">
       {{ body_content|safe }}

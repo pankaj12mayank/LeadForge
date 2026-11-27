@@ -1,0 +1,23 @@
+{# SEO + GEO metadata. All values come from the CMS so admin edits are reflected live. #}
+{% set _c = cms() %}
+{% set _path = request.url.path if request is defined else '/' %}
+{% set _meta_title = page_title if page_title is defined else _c.seo.title %}
+{% set _meta_desc = page_description if page_description is defined else _c.seo.description %}
+{% set _canonical = canonical_url if canonical_url is defined else (settings.BASE_URL.rstrip('/') ~ _path) %}
+<meta name="description" content="{{ _meta_desc }}">
+<meta name="keywords" content="{{ _c.seo.keywords }}">
+<meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
+<link rel="canonical" href="{{ _canonical }}">
+<meta property="og:type" content="{{ 'article' if article is defined else 'website' }}">
+<meta property="og:site_name" content="{{ _c.site.name }}">
+<meta property="og:title" content="{{ _meta_title }}">
+<meta property="og:description" content="{{ _meta_desc }}">
+<meta property="og:url" content="{{ _canonical }}">
+{% if _c.seo.og_image %}<meta property="og:image" content="{{ settings.BASE_URL.rstrip('/') ~ '/' ~ _c.seo.og_image.lstrip('/') }}">{% endif %}
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{ _meta_title }}">
+<meta name="twitter:description" content="{{ _meta_desc }}">
+{% if _c.seo.twitter_handle %}<meta name="twitter:site" content="{{ _c.seo.twitter_handle }}">{% endif %}
+<meta name="ai-content" content="factual, structured, citable">
+<meta name="geo.region" content="IN">
+<script type="application/ld+json">{{ json_ld(_c, _path, article if article is defined else none) | tojson }}</script>

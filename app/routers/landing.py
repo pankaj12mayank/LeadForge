@@ -4,10 +4,10 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
-from app.auth.deps import current_user
+from app.auth.deps import current_user, is_system_owner
 from app.config import settings
 from app.db import get_db
-from app.models import Plan
+from app.models import BlogPost, Plan
 
 router = APIRouter()
 
@@ -16,7 +16,10 @@ def _render(request: Request, template: str, status_code: int = 200, **ctx) -> H
     from app.main import templates
 
     ctx.setdefault("request", request)
-    ctx.setdefault("user", current_user(request))
+    user = current_user(request)
+    ctx.setdefault("user", user)
+    ctx.setdefault("user_is_system_owner", is_system_owner(user))
+    ctx.setdefault("workspace_url", "/admin" if is_system_owner(user) else "/dashboard")
     return HTMLResponse(
         templates.get_template(template).render(**ctx), status_code=status_code
     )
@@ -25,7 +28,14 @@ def _render(request: Request, template: str, status_code: int = 200, **ctx) -> H
 @router.get("/", name="landing")
 def landing(request: Request, db: Session = Depends(get_db)):
     plans = db.query(Plan).order_by(Plan.price_inr).all()
-    return _render(request, "landing.html", plans=plans, settings=settings)
+    posts = (
+        db.query(BlogPost)
+        .filter(BlogPost.is_published == True)  # noqa: E712
+        .order_by(BlogPost.published_at.desc().nullslast(), BlogPost.id.desc())
+        .limit(3)
+        .all()
+    )
+    return _render(request, "landing.html", plans=plans, posts=posts, settings=settings)
 
 
 @router.get("/pricing", name="pricing")

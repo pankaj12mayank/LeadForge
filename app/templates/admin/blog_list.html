@@ -1,0 +1,83 @@
+{% extends "layouts/admin.html" %}
+{% set active_page = 'blog' %}
+{% block title %}Blog & Articles — LeadForge{% endblock %}
+
+{% block content %}
+<div class="lf-view" style="display:flex;flex-direction:column;gap:20px;max-width:100%;box-sizing:border-box;">
+
+  <div class="lf-card" style="box-sizing:border-box;max-width:100%;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);overflow:hidden;">
+
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;padding:20px 22px;border-bottom:1px solid var(--line);">
+      <div style="min-width:0;">
+        <h2 style="margin:0;font-size:18px;font-weight:700;color:var(--fg);">Articles</h2>
+        <div style="margin-top:3px;font-size:13px;color:var(--mut);">{{ posts|length }} total</div>
+      </div>
+      <a href="/admin/blog/new" class="lf-btn"
+         style="padding:11px 18px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;text-decoration:none;">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+        New article
+      </a>
+    </div>
+
+    {% for p in posts %}
+    <div class="lf-row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:16px;align-items:start;box-sizing:border-box;max-width:100%;padding:18px 22px;border-top:1px solid var(--line);">
+
+      <!-- Title & slug -->
+      <div style="min-width:0;overflow-wrap:anywhere;">
+        <a href="/admin/blog/{{ p.id }}/edit" class="lf-link" style="font-size:15px;font-weight:700;color:var(--fg);text-decoration:none;">{{ p.title }}</a>
+        <div class="mono" style="margin-top:4px;font-size:12px;color:var(--mut);overflow-wrap:anywhere;">/blog/{{ p.slug }}</div>
+      </div>
+
+      <!-- Status & published date -->
+      <div style="min-width:0;">
+        {% if p.is_published %}
+        <span style="display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;background:var(--surf2);border:1px solid var(--line);font-size:12px;font-weight:700;color:var(--ok);">
+          <span style="width:8px;height:8px;border-radius:50%;background:var(--ok);"></span> Published
+        </span>
+        {% else %}
+        <span style="display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;background:var(--surf2);border:1px solid var(--line);font-size:12px;font-weight:700;color:var(--mut);">
+          <span style="width:8px;height:8px;border-radius:50%;background:var(--mut);"></span> Draft
+        </span>
+        {% endif %}
+        <div style="margin-top:6px;font-size:12px;color:var(--mut);">{{ p.published_at.strftime('%b %d, %Y') if p.published_at else 'Not published' }}</div>
+      </div>
+
+      <!-- Tags -->
+      <div style="min-width:0;display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start;">
+        {% for tag in (p.tags or []) %}
+        <span style="padding:4px 9px;border-radius:999px;background:var(--surf2);border:1px solid var(--line);font-size:11px;font-weight:700;color:var(--fg);overflow-wrap:anywhere;">{{ tag }}</span>
+        {% else %}
+        <span style="font-size:12px;color:var(--mut);">No tags</span>
+        {% endfor %}
+      </div>
+
+      <!-- Actions -->
+      <div style="min-width:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+        <a href="/admin/blog/{{ p.id }}/edit" class="lf-btn lf-ghost"
+           style="padding:8px 13px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-size:13px;font-weight:700;min-height:40px;text-decoration:none;">Edit</a>
+
+        <form method="post" action="/admin/blog/{{ p.id }}/publish" style="margin:0;">
+          <button type="submit" class="lf-btn lf-ghost"
+                  style="padding:8px 13px;border:1px solid var(--line);border-radius:10px;background:transparent;color:{{ 'var(--mut)' if p.is_published else 'var(--ok)' }};font-size:13px;font-weight:700;min-height:40px;cursor:pointer;">
+            {{ 'Unpublish' if p.is_published else 'Publish' }}
+          </button>
+        </form>
+
+        <form method="post" action="/admin/blog/{{ p.id }}/delete" style="margin:0;" data-lf-confirm="Delete this article? This cannot be undone." data-lf-confirm-title="Delete article" data-lf-confirm-danger="1">
+          <button type="submit" class="lf-btn lf-ghost"
+                  style="padding:8px 13px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--bad);font-size:13px;font-weight:700;min-height:40px;cursor:pointer;">Delete</button>
+        </form>
+      </div>
+
+    </div>
+    {% else %}
+    <div style="padding:56px 24px;text-align:center;color:var(--mut);">
+      <div style="font-size:15px;font-weight:700;color:var(--fg);">No articles yet</div>
+      <div style="margin-top:6px;font-size:13px;">Create your first article with the “New article” button.</div>
+    </div>
+    {% endfor %}
+
+  </div>
+
+</div>
+{% endblock %}

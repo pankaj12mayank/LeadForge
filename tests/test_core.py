@@ -1,12 +1,23 @@
 from __future__ import annotations
 
 import uuid
-from app.models import Lead, Organization, Subscription, SubStatus, User, Plan
+from app.models import (
+    BlogPost, EmailTemplate, Lead, Membership, OrgRole, Organization, Plan,
+    ProviderConfig, Role, SiteSetting, Subscription, SubStatus, User,
+)
+from app.auth.deps import can_manage_billing, is_system_owner, is_tenant_owner
+from app.services.crypto import decrypt_secret, encrypt_secret, mask_secret
 from app.services.merge import merge_incoming, merge_against_org
 from app.services.planner import plan_query
 from app.services.quota import add_credits, get_credits, has_credits, reserve_credits, refund_credits
 from app.services.score import score_leads
 from app.services.integrations import verify_razorpay_signature
+from app.services.cms import get_cms, save_group
+from app.services.notifications import ensure_notification_defaults, render_template
+from app.services.provider_vault import ensure_provider_defaults, resolve_provider, resolve_provider_map
+from app.services.sources import get_sources
+from app.services.markdown import render_markdown
+from app.services.seo import json_ld, llms_txt
 
 
 def _org(db, code="starter", name="Test Org"):
@@ -121,3 +132,97 @@ def test_razorpay_signature():
     sig = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     assert verify_razorpay_signature(body, sig) is True
     assert verify_razorpay_signature(body, "wrong") is False
+
+
+def test_cms_admin_override(db):
+    save_group(db, "hero", {"title": "Changed headline"})
+    db.commit()
+    content = get_cms(db)
+    assert content["hero"]["title"] == "Changed headline"
+    assert content["hero"]["subtitle"]  # default fields survive partial overrides
+    assert content["seo"]["title"]
+
+
+def test_markdown_is_safe():
+    html = render_markdown("<script>alert(1)</script>\n\n## Head\n\n- **bold** item")
+    assert "&lt;script&gt;" in html
+    assert "<script>" not in html
+    assert "<h2>Head</h2>" in html
+    assert "<strong>bold</strong>" in html
+
+
+def test_seo_structured_data_and_llms(db):
+    post = BlogPost(
+        slug="test-article",
+        title="Test Article",
+        excerpt="Short summary",
+        body="## Body",
+        author="QA",
+        tags=["seo"],
+        is_published=True,
+    )
+    db.add(post)
+    db.commit()
+    content = get_cms(db)
+    graph = json_ld(content, "/blog/test-article", post)
+    types = {node["@type"] for node in graph["@graph"]}
+    assert {"Organization", "WebSite", "SoftwareApplication", "FAQPage", "BlogPosting"} <= types
+    assert "Test Article" in llms_txt(content, [post])
+
+
+def test_provider_secret_encryption_and_masking():
+    secret = "sk-abcdef123456"
+    token = encrypt_secret(secret)
+    assert token and token != secret
+    assert decrypt_secret(token) == secret
+    assert "abcdef" not in mask_secret(secret)
+
+
+def test_disabled_vault_provider_blocks_fallback(db):
+    row = ProviderConfig(
+        key="custom_disabled",
+        display_name="Disabled Provider",
+        kind="custom",
+        enabled=False,
+        env_key=None,
+        config_json={},
+    )
+    db.add(row)
+    db.commit()
+    snap = resolve_provider(db, "custom_disabled")
+    assert snap.enabled is False
+    assert snap.api_key is None
+
+
+def test_notification_template_rendering(db):
+    ensure_notification_defaults(db)
+    db.commit()
+    template = db.query(EmailTemplate).filter(EmailTemplate.key == "job_done").first()
+    subject, text, html = render_template(template, {"query": "fintech", "lead_count": 7})
+    assert "lead list is ready" in subject
+    assert "fintech" in text and "7" in text
+    assert "Powered by" in html and "SSP" in html
+    assert "#F6F8FA" in html and "{{ theme_bg }}" not in html
+
+
+def test_free_public_directory_sources_need_no_keys(db):
+    ensure_provider_defaults(db)
+    db.commit()
+    sources = get_sources({"sources": []}, resolve_provider_map(db))
+    names = {source.name for source in sources}
+    assert {"public_directory", "wikidata"} <= names
+
+
+def test_role_helpers_separate_platform_and_tenant_owners():
+    system = User(email="sys@x.test", role=Role.system_owner)
+    owner = User(email="owner@x.test", role=Role.tenant_owner)
+    member = User(email="member@x.test", role=Role.team_member)
+    owner_membership = Membership(role=OrgRole.owner)
+    member_membership = Membership(role=OrgRole.member)
+
+    assert is_system_owner(system) and not is_tenant_owner(system)
+    assert is_tenant_owner(owner) and not is_system_owner(owner)
+    assert not is_tenant_owner(member)
+    assert can_manage_billing(owner, owner_membership)
+    assert not can_manage_billing(member, member_membership)
+    assert not can_manage_billing(owner, member_membership)

@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}LeadForge{% endblock %}</title>
+  <meta name="theme-color" content="#F3F4F6">
+  <title>{% block title %}{{ cms().seo.title }}{% endblock %}</title>
+  {% block seo %}{% include "components/seo.html" %}{% endblock %}
 
   <!-- Google Fonts: Sora (headings), Manrope (UI), JetBrains Mono (numbers/data) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -47,15 +49,21 @@
   </div>
 
   <script>
-    // Theme toggle
+    // Theme state: icons and browser theme colour follow the active theme.
+    window.lfApplyTheme = function(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      document.querySelectorAll('.lf-theme-icon-sun').forEach(function(el){ el.style.display = theme === 'dark' ? 'block' : 'none'; });
+      document.querySelectorAll('.lf-theme-icon-moon').forEach(function(el){ el.style.display = theme === 'dark' ? 'none' : 'block'; });
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', theme === 'dark' ? '#0B0D10' : '#F3F4F6');
+    };
     window.lfToggleTheme = function() {
       var current = document.documentElement.getAttribute('data-theme') || 'light';
       var next = current === 'dark' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', next);
       localStorage.setItem('lf-theme', next);
-      document.querySelectorAll('.lf-theme-icon-sun').forEach(function(el){ el.style.display = next === 'dark' ? 'block' : 'none'; });
-      document.querySelectorAll('.lf-theme-icon-moon').forEach(function(el){ el.style.display = next === 'dark' ? 'none' : 'block'; });
+      window.lfApplyTheme(next);
     };
+    window.lfApplyTheme(document.documentElement.getAttribute('data-theme') || 'light');
 
     // Toasts
     window.lfShowToast = function(kind, title, msg) {
@@ -100,8 +108,25 @@
       }, 3400);
     };
 
+    // JSON endpoints can carry the same toast payload as redirects and HTMX.
+    window.lfToastPayload = function(payload) {
+      var toast = payload && payload.toast;
+      if (!toast) return false;
+      window.lfShowToast(toast.kind || 'ok', toast.title || '', toast.msg || '');
+      return true;
+    };
+
     // Modal
     var lfLastFocused = null;
+    var lfConfirmResolver = null;
+
+    window.lfResolveConfirm = function(value) {
+      var resolve = lfConfirmResolver;
+      lfConfirmResolver = null;
+      if (resolve) resolve(!!value);
+      window.lfCloseModal();
+    };
+
     window.lfOpenModal = function(htmlContentOrId) {
       lfLastFocused = document.activeElement;
       var modal = document.getElementById('lf-modal');
@@ -120,6 +145,14 @@
       
       var closeBtn = document.getElementById('lf-modal-close-btn');
       if (closeBtn) closeBtn.focus();
+      modal.onkeydown = function(e) {
+        if (e.key !== 'Tab') return;
+        var items = modal.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])');
+        if (!items.length) return;
+        var first = items[0], last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      };
     };
 
     window.lfCloseModal = function(id) {
@@ -144,46 +177,151 @@
       if (lfLastFocused && lfLastFocused.focus) {
         try { lfLastFocused.focus(); } catch(e){}
       }
-    };
-
-    // Escape listener for modal and dropdowns
-    document.addEventListener('keydown', function(e) {
-      if (e.key === 'Escape') {
-        var modal = document.getElementById('lf-modal');
-        if (modal && modal.style.display !== 'none') {
-          lfCloseModal();
-        }
-        document.querySelectorAll('.lf-ov').forEach(function(ov){
-          ov.style.display = 'none';
-        });
-        document.body.style.overflow = '';
-        // Also close any open dropdowns
-        document.querySelectorAll('.lf-dropdown-menu').forEach(function(menu){
-          menu.style.display = 'none';
-        });
+      if (lfConfirmResolver) {
+        var resolve = lfConfirmResolver;
+        lfConfirmResolver = null;
+        resolve(false);
       }
-    });
-
-    // Dropdown helper
-    window.lfToggleDropdown = function(id, evt) {
-      if (evt) evt.stopPropagation();
-      var el = document.getElementById(id);
-      if (!el) return;
-      var isOpen = el.style.display === 'block';
-      document.querySelectorAll('.lf-dropdown-menu').forEach(function(m){ m.style.display = 'none'; });
-      el.style.display = isOpen ? 'none' : 'block';
-      var btn = el.previousElementSibling;
-      if (btn && btn.setAttribute) btn.setAttribute('aria-expanded', !isOpen);
     };
+
+    // Themed confirmation dialog. Returns a Promise<boolean>.
+    window.lfConfirm = function(title, message, options) {
+      options = options || {};
+      return new Promise(function(resolve) {
+        var accent = options.danger ? 'var(--bad)' : 'var(--acc)';
+        var iconPath = options.danger
+          ? '<path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path>'
+          : '<path d="M12 16v-4M12 8h.01"></path><circle cx="12" cy="12" r="9"></circle>';
+
+        var wrap = document.createElement('div');
+        wrap.style.cssText = 'display:flex;gap:16px;align-items:flex-start;';
+        var iconWrap = document.createElement('div');
+        iconWrap.style.cssText = 'width:44px;height:44px;flex:none;border-radius:12px;display:flex;align-items:center;justify-content:center;background:var(--surf2);color:' + accent + ';border:1px solid var(--line);';
+        iconWrap.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + iconPath + '</svg>';
+        var text = document.createElement('div');
+        text.style.cssText = 'min-width:0;flex:1;';
+        var heading = document.createElement('h3');
+        heading.className = 'disp';
+        heading.style.cssText = 'margin:0;font-size:20px;color:var(--fg);';
+        heading.textContent = title || 'Please confirm';
+        var paragraph = document.createElement('p');
+        paragraph.style.cssText = 'margin:8px 0 0;font-size:14px;line-height:1.6;color:var(--mut);';
+        paragraph.textContent = message || '';
+        text.appendChild(heading);
+        text.appendChild(paragraph);
+        wrap.appendChild(iconWrap);
+        wrap.appendChild(text);
+
+        var actions = document.createElement('div');
+        actions.style.cssText = 'display:flex;justify-content:flex-end;gap:10px;margin-top:28px;flex-wrap:wrap;';
+        var cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'lf-btn lf-btn-secondary';
+        cancel.textContent = 'Cancel';
+        cancel.style.cssText = 'padding:11px 18px;min-height:44px;border-radius:12px;';
+        cancel.onclick = function() { window.lfResolveConfirm(false); };
+        var confirm = document.createElement('button');
+        confirm.type = 'button';
+        confirm.className = 'lf-btn';
+        confirm.textContent = options.confirmLabel || 'Confirm';
+        confirm.style.cssText = 'padding:11px 18px;min-height:44px;border-radius:12px;border:0;background:' + accent + ';color:' + (options.danger ? 'var(--badfg)' : 'var(--accfg)') + ';font-weight:700;';
+        confirm.onclick = function() { window.lfResolveConfirm(true); };
+        actions.appendChild(cancel);
+        actions.appendChild(confirm);
+
+        var body = document.getElementById('lf-modal-body');
+        body.innerHTML = '';
+        body.appendChild(wrap);
+        body.appendChild(actions);
+        lfConfirmResolver = resolve;
+        window.lfOpenModal('lf-modal-body');
+      });
+    };
+
+    // Declarative confirmations: add data-lf-confirm to any form/button/link.
+    document.addEventListener('submit', function(e) {
+      var form = e.target;
+      var message = form.getAttribute && form.getAttribute('data-lf-confirm');
+      if (!message || form.dataset.lfConfirmed === '1') return;
+      e.preventDefault();
+      var danger = form.getAttribute('data-lf-confirm-danger') === '1';
+      window.lfConfirm(form.getAttribute('data-lf-confirm-title') || 'Please confirm', message, { danger: danger }).then(function(ok) {
+        if (!ok) return;
+        form.dataset.lfConfirmed = '1';
+        if (form.requestSubmit) form.requestSubmit(); else form.submit();
+        setTimeout(function(){ delete form.dataset.lfConfirmed; }, 0);
+      });
+    }, true);
 
     document.addEventListener('click', function(e) {
-      if (!e.target.closest('.lf-dropdown-wrapper')) {
-        document.querySelectorAll('.lf-dropdown-menu').forEach(function(m){
-          m.style.display = 'none';
-          var btn = m.previousElementSibling;
-          if (btn && btn.setAttribute) btn.setAttribute('aria-expanded', 'false');
-        });
-      }
+      var el = e.target.closest && e.target.closest('[data-lf-confirm]');
+      if (!el || el.tagName === 'FORM') return;
+      if (el.dataset.lfConfirmed === '1') { delete el.dataset.lfConfirmed; return; }
+      var message = el.getAttribute('data-lf-confirm');
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      var danger = el.getAttribute('data-lf-confirm-danger') === '1';
+      window.lfConfirm(el.getAttribute('data-lf-confirm-title') || 'Please confirm', message, { danger: danger }).then(function(ok) {
+        if (!ok) return;
+        el.dataset.lfConfirmed = '1';
+        el.click();
+      });
+    }, true);
+
+    // Theme-aware native select arrows with breathing room on the right.
+    window.lfWrapSelects = function() {
+      document.querySelectorAll('select:not(.lf-select-wrapped)').forEach(function(sel) {
+        if (sel.parentElement && sel.parentElement.classList.contains('lf-select-wrap')) return;
+        sel.classList.add('lf-select-wrapped');
+        var wrap = document.createElement('span');
+        wrap.className = 'lf-select-wrap';
+        if (sel.parentElement && sel.parentElement.style.display === 'flex') {
+          wrap.classList.add('lf-select-wrap-inline');
+        }
+        sel.parentNode.insertBefore(wrap, sel);
+        wrap.appendChild(sel);
+      });
+    };
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', window.lfWrapSelects);
+    } else {
+      window.lfWrapSelects();
+    }
+
+    // Dropdown state lives on the wrapper so aria stays in sync.
+    window.lfCloseAllDropdowns = function(except) {
+      document.querySelectorAll('.lf-dropdown-wrapper.is-open').forEach(function(wrap) {
+        if (wrap === except) return;
+        wrap.classList.remove('is-open');
+        var trigger = wrap.querySelector('.lf-dropdown-toggle');
+        if (trigger) trigger.setAttribute('aria-expanded', 'false');
+      });
+    };
+    window.lfToggleDropdown = function(id, evt) {
+      if (evt) evt.stopPropagation();
+      var menu = document.getElementById(id);
+      if (!menu) return;
+      var wrap = menu.closest('.lf-dropdown-wrapper');
+      if (!wrap) return;
+      var willOpen = !wrap.classList.contains('is-open');
+      window.lfCloseAllDropdowns(wrap);
+      wrap.classList.toggle('is-open', willOpen);
+      var trigger = wrap.querySelector('.lf-dropdown-toggle');
+      if (trigger) trigger.setAttribute('aria-expanded', String(willOpen));
+    };
+    document.addEventListener('click', function(e) {
+      if (!e.target.closest('.lf-dropdown-wrapper')) window.lfCloseAllDropdowns();
+    });
+
+    // Escape listener for every modal system and dropdown.
+    document.addEventListener('keydown', function(e) {
+      if (e.key !== 'Escape') return;
+      var modal = document.getElementById('lf-modal');
+      if (modal && modal.style.display !== 'none') lfCloseModal();
+      document.querySelectorAll('.lf-ov').forEach(function(ov){ ov.style.display = 'none'; });
+      document.querySelectorAll('.lf-local-modal').forEach(function(el){ el.hidden = true; });
+      window.lfCloseAllDropdowns();
+      document.body.style.overflow = '';
     });
 
     // HTMX toast listener
@@ -200,6 +338,26 @@
         }
       } catch(e) {}
     });
+    document.body.addEventListener('htmx:afterSwap', window.lfWrapSelects);
+
+    // Toast messages carried by a normal redirect (?toast_msg=...).
+    (function() {
+      function showFromQuery() {
+        var q = new URLSearchParams(window.location.search);
+        var msg = q.get('toast_msg') || q.get('toast') || '';
+        var title = q.get('toast_title') || '';
+        if (!msg && !title) return;
+        window.lfShowToast(q.get('toast_kind') || 'ok', title, msg);
+        ['toast', 'toast_msg', 'toast_kind', 'toast_title'].forEach(function(k){ q.delete(k); });
+        var rest = q.toString();
+        window.history.replaceState(null, '', window.location.pathname + (rest ? '?' + rest : '') + window.location.hash);
+      }
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', showFromQuery);
+      } else {
+        showFromQuery();
+      }
+    })();
   </script>
 </body>
 </html>

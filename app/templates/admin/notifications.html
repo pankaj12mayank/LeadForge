@@ -1,0 +1,121 @@
+{% extends "layouts/admin.html" %}
+{% set active_page = 'notifications' %}
+{% block title %}Notifications & Email — LeadForge{% endblock %}
+
+{% block content %}
+<div class="lf-view" style="display:flex;flex-direction:column;gap:20px;max-width:100%;box-sizing:border-box;">
+
+  <form method="post" action="/admin/notifications/save" style="display:flex;flex-direction:column;gap:20px;max-width:100%;box-sizing:border-box;">
+
+    <section class="lf-card" style="padding:24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:16px;">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center;">
+        <div>
+          <h2 style="margin:0;font-size:20px;color:var(--fg);">SMTP delivery</h2>
+          <p style="margin:4px 0 0;color:var(--mut);font-size:13px;">Stored encrypted in the provider vault. Leave the password blank to keep the current one.</p>
+        </div>
+        <form method="post" action="/admin/notifications/smtp/test" style="margin:0;">
+          <button type="submit" class="lf-btn lf-ghost">Test connection</button>
+        </form>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">
+        <label style="font-size:13px;color:var(--fg);font-weight:700;">Host<input name="smtp_host" class="lf-in" value="{{ smtp.host }}" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
+        <label style="font-size:13px;color:var(--fg);font-weight:700;">Port<input name="smtp_port" type="number" class="lf-in" value="{{ smtp.port }}" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
+        <label style="font-size:13px;color:var(--fg);font-weight:700;">Username<input name="smtp_user" class="lf-in" value="{{ smtp.user }}" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
+        <label style="font-size:13px;color:var(--fg);font-weight:700;">Password<input name="smtp_password" type="password" class="lf-in" placeholder="••••••••" autocomplete="new-password" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
+        <label style="font-size:13px;color:var(--fg);font-weight:700;">From address<input name="smtp_from" class="lf-in" value="{{ smtp.from }}" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--fg);font-weight:700;min-height:44px;"><input type="checkbox" name="smtp_tls" value="on" {{ 'checked' if smtp.tls else '' }}> Use STARTTLS</label>
+      </div>
+    </section>
+
+    <section class="lf-card" style="padding:24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);">
+      <h2 style="margin:0 0 14px;font-size:20px;color:var(--fg);">Notification events</h2>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;">
+        {% for key, event in events.items() %}
+        <label style="display:flex;flex-direction:column;gap:4px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);cursor:pointer;">
+          <span style="display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700;color:var(--fg);">
+            <input type="checkbox" name="event_{{ key }}" value="on" {{ 'checked' if event.enabled else '' }} style="width:18px;height:18px;accent-color:var(--acc);">
+            {{ event.label }}
+          </span>
+          <span style="font-size:12px;color:var(--mut);padding-left:28px;">{{ event.description }}</span>
+        </label>
+        {% endfor %}
+      </div>
+    </section>
+
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+      <h2 style="margin:0;font-size:20px;color:var(--fg);">Email templates</h2>
+      <button type="submit" class="lf-btn lf-primary-btn">Save all changes</button>
+    </div>
+
+    {% for t in templates %}
+    <details class="lf-card" {{ 'open' if loop.first else '' }} style="padding:0;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);overflow:hidden;">
+      <summary style="padding:18px 22px;cursor:pointer;font-weight:700;color:var(--fg);display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;">
+        <span>{{ t.name }} <span class="mono" style="color:var(--mut);font-size:11px;font-weight:400;">{{ t.key }}</span></span>
+        <span style="font-size:12px;color:var(--mut);">Theme: {{ t.theme|title }}</span>
+      </summary>
+      <div style="padding:0 22px 22px;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;">
+          <label style="font-size:13px;color:var(--fg);font-weight:700;">Subject
+            <input name="subject_{{ t.key }}" class="lf-in" value="{{ t.subject }}" style="width:100%;box-sizing:border-box;margin-top:6px;">
+          </label>
+          <label style="font-size:13px;color:var(--fg);font-weight:700;">Theme
+            <select name="theme_{{ t.key }}" class="lf-in" style="width:100%;box-sizing:border-box;margin-top:6px;">
+              <option value="light" {{ 'selected' if t.theme == 'light' else '' }}>Light</option>
+              <option value="dark" {{ 'selected' if t.theme == 'dark' else '' }}>Dark</option>
+            </select>
+          </label>
+        </div>
+        <label style="font-size:13px;color:var(--fg);font-weight:700;">Plain text body
+          <textarea name="text_{{ t.key }}" class="lf-in" rows="6" style="width:100%;box-sizing:border-box;margin-top:6px;">{{ t.text_body }}</textarea>
+        </label>
+        <label style="font-size:13px;color:var(--fg);font-weight:700;">HTML body
+          <textarea name="html_{{ t.key }}" class="lf-in mono" rows="10" style="width:100%;box-sizing:border-box;margin-top:6px;">{{ t.html_body }}</textarea>
+        </label>
+        <input type="hidden" name="template_{{ t.key }}" value="1">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <span style="font-size:12px;color:var(--mut);">Variables: app_name, app_url, support_email + event data</span>
+          <button type="button" class="lf-btn lf-ghost lf-preview-template" data-preview="/admin/notifications/preview/{{ t.key }}" style="min-height:40px;padding:8px 14px;">Preview</button>
+        </div>
+      </div>
+    </details>
+    {% endfor %}
+
+    <div style="display:flex;justify-content:flex-end;">
+      <button type="submit" class="lf-btn lf-primary-btn">Save all changes</button>
+    </div>
+  </form>
+</div>
+
+<div id="lf-template-preview" class="lf-modal lf-local-modal" hidden>
+  <div class="lf-modal-backdrop" onclick="document.getElementById('lf-template-preview').hidden=true"></div>
+  <div class="lf-modal-content" style="max-width:760px;max-height:88vh;overflow:auto;">
+    <div style="display:flex;justify-content:flex-end;margin-bottom:10px;">
+      <button type="button" class="lf-btn lf-ghost" onclick="document.getElementById('lf-template-preview').hidden=true">Close</button>
+    </div>
+    <div id="lf-template-preview-body"></div>
+  </div>
+</div>
+
+<script>
+document.querySelectorAll('.lf-preview-template').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    fetch(btn.dataset.preview, { method: 'POST' })
+      .then(function (r) {
+        var type = r.headers.get('content-type') || '';
+        return type.indexOf('application/json') !== -1
+          ? r.json().then(function (data) { return { ok: r.ok, json: data, text: '' }; })
+          : r.text().then(function (text) { return { ok: r.ok, json: null, text: text }; });
+      })
+      .then(function (result) {
+        if (!result.ok) {
+          if (!result.json || !lfToastPayload(result.json)) lfShowToast('bad', 'Preview failed', 'Could not render that template.');
+          return;
+        }
+        document.getElementById('lf-template-preview-body').innerHTML = result.text;
+        document.getElementById('lf-template-preview').hidden = false;
+      })
+      .catch(function () { lfShowToast('bad', 'Preview failed', 'Could not render that template.'); });
+  });
+});
+</script>
+{% endblock %}

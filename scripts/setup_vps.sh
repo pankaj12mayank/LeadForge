@@ -74,25 +74,8 @@ User=root
 WantedBy=multi-user.target
 UNIT
 
-cat > /etc/systemd/system/leadforge-worker.service <<UNIT
-[Unit]
-Description=LeadForge worker
-After=network.target postgresql.service leadforge-web.service
-
-[Service]
-Type=simple
-WorkingDirectory=$APP_DIR
-EnvironmentFile=$APP_DIR/.env
-ExecStart=$APP_DIR/venv/bin/python -m app.worker
-Restart=always
-User=root
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-
 systemctl daemon-reload
-systemctl enable --now leadforge-web leadforge-worker
+systemctl enable --now leadforge-web
 
 echo "[setup] Caddy reverse proxy + HTTPS..."
 cat > /etc/caddy/Caddyfile <<CF

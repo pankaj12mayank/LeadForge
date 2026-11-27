@@ -65,6 +65,7 @@
 
       <form method="post" action="/auth/signup" style="margin-top:24px;display:flex;flex-direction:column;gap:16px;">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token or '' }}">
+        <input type="hidden" name="plan" value="{{ selected_plan or 'starter' }}">
 
         <div>
           <label for="su-name" style="font-size:13px;font-weight:700;color:var(--fg);">Your name</label>
@@ -98,6 +99,8 @@
     <div class="mono" style="font-size:12px;color:var(--mut);max-width:420px;text-align:center;">
       By signing up, you agree to our <a href="/terms" class="lf-link" style="text-decoration:underline;">Terms</a> and <a href="/privacy" class="lf-link" style="text-decoration:underline;">Privacy Policy</a>.
     </div>
+
+    <div style="font-size:12px;color:var(--mut);">Powered by <strong style="color:var(--acc);">SSP</strong></div>
   </div>
 
 </div>

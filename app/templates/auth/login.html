@@ -61,17 +61,8 @@
       <h1 style="font-size:28px;margin:0;font-weight:700;color:var(--fg);">Sign in</h1>
       <p style="margin:8px 0 0;font-size:14px;color:var(--mut);line-height:1.55;">Sign in to your workspace to continue.</p>
 
-      <!-- Quick Role Switcher (from prototype) -->
-      <div style="margin-top:22px;">
-        <div style="font-size:13px;font-weight:700;color:var(--fg);">Quick fill role</div>
-        <div style="margin-top:8px;display:flex;padding:4px;gap:4px;border:1px solid var(--line);border-radius:14px;background:var(--surf2);">
-          <button type="button" id="role-btn-user" onclick="lfSelectRole('user')" style="flex:1;padding:10px;border:0;border-radius:10px;background:var(--surf);color:var(--fg);font-weight:700;font-size:14px;min-height:44px;cursor:pointer;">User</button>
-          <button type="button" id="role-btn-admin" onclick="lfSelectRole('admin')" style="flex:1;padding:10px;border:0;border-radius:10px;background:transparent;color:var(--mut);font-weight:700;font-size:14px;min-height:44px;cursor:pointer;">Admin</button>
-        </div>
-      </div>
-
       <!-- Login Form -->
-      <form method="post" action="/auth/login" style="margin-top:20px;display:flex;flex-direction:column;gap:16px;">
+      <form method="post" action="/auth/login" style="margin-top:22px;display:flex;flex-direction:column;gap:16px;">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token or '' }}">
 
         <div>
@@ -98,36 +89,11 @@
         New to LeadForge?
         <a href="/auth/signup" class="lf-link" style="color:var(--acc);font-weight:700;margin-left:4px;">Start free trial</a>
       </div>
+
+      <div style="margin-top:14px;text-align:center;font-size:12px;color:var(--mut);">Powered by <strong style="color:var(--acc);">SSP</strong></div>
     </div>
 
-    <div class="mono" style="font-size:12px;color:var(--mut);max-width:420px;text-align:center;">
-      Sign in as User opens the app, as Admin opens the admin panel.
-    </div>
   </div>
 
 </div>
-
-<script>
-  function lfSelectRole(role) {
-    var emailInput = document.getElementById('em');
-    var pwInput = document.getElementById('pw');
-    var btnUser = document.getElementById('role-btn-user');
-    var btnAdmin = document.getElementById('role-btn-admin');
-    if (role === 'admin') {
-      emailInput.value = 'admin@leadforge.local';
-      pwInput.value = 'AdminPass123!';
-      btnAdmin.style.background = 'var(--surf)';
-      btnAdmin.style.color = 'var(--fg)';
-      btnUser.style.background = 'transparent';
-      btnUser.style.color = 'var(--mut)';
-    } else {
-      emailInput.value = '';
-      pwInput.value = '';
-      btnUser.style.background = 'var(--surf)';
-      btnUser.style.color = 'var(--fg)';
-      btnAdmin.style.background = 'transparent';
-      btnAdmin.style.color = 'var(--mut)';
-    }
-  }
-</script>
 {% endblock %}

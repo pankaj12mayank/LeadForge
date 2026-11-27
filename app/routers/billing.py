@@ -6,12 +6,13 @@ from fastapi import APIRouter, Depends, Form, Header, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, PlainTextResponse
 from sqlalchemy.orm import Session
 
-from app.auth.deps import current_org_id, require_user
+from app.auth.deps import current_membership, current_org_id, require_tenant_owner, require_user, can_manage_billing
 from app.config import settings
 from app.db import SessionLocal, get_db
 from app.models import Plan, Subscription, SubStatus
 from app.services.integrations import verify_razorpay_signature
 from app.services.quota import get_credits
+from app.responses import redirect_with_toast
 
 router = APIRouter()
 
@@ -32,7 +33,12 @@ def pricing_page(request: Request, user=Depends(require_user)):
 
 
 @router.post("/billing/subscribe")
-def subscribe(request: Request, org_id: int = Depends(current_org_id), plan_code: str = Form("pro")):
+def subscribe(
+    request: Request,
+    plan_code: str = Form("pro"),
+    user=Depends(require_tenant_owner),
+    org_id: int = Depends(current_org_id),
+):
     db = SessionLocal()
     try:
         sub = (
@@ -61,15 +67,17 @@ def subscribe(request: Request, org_id: int = Depends(current_org_id), plan_code
         plan_name = plan.name if plan else plan_code
     finally:
         db.close()
-    return RedirectResponse(
-        url="/billing/portal",
-        status_code=303,
-        headers={"HX-Trigger": '{"toast":{"kind":"ok","title":"Plan updated","msg":"Switched to ' + plan_name + '"}}'}
-    )
+    return redirect_with_toast("/billing/portal", f"Switched to {plan_name}.", "ok", "Plan updated")
 
 
 @router.get("/billing/portal")
-def billing_portal(request: Request, user=Depends(require_user), org_id: int = Depends(current_org_id), db: Session = Depends(get_db)):
+def billing_portal(
+    request: Request,
+    user=Depends(require_user),
+    membership=Depends(current_membership),
+    org_id: int = Depends(current_org_id),
+    db: Session = Depends(get_db),
+):
     sub = (
         db.query(Subscription)
         .filter(Subscription.org_id == org_id)
@@ -92,6 +100,7 @@ def billing_portal(request: Request, user=Depends(require_user), org_id: int = D
         settings=settings,
         razorpay_key=settings.RAZORPAY_KEY_ID,
         mode=settings.RAZORPAY_MODE,
+        can_manage_billing=can_manage_billing(user, membership),
         user=user,
     )
 

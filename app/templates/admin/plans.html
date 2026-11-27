@@ -5,12 +5,9 @@
 {% block content %}
 <div class="lf-view" style="display:flex;flex-direction:column;gap:20px;">
 
-  <div id="plans-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:20px;">
+  <div id="plans-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:20px;">
     {% for p in plans %}
     <form method="post" action="/admin/plans/{{ p.id }}/edit"
-          hx-post="/admin/plans/{{ p.id }}/edit"
-          hx-target="#plans-grid"
-          hx-select="#plans-grid"
           class="lf-card" style="padding:28px;border:1px solid var(--line);border-radius:22px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:18px;">
       
       <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -19,6 +16,13 @@
           <div style="font-size:13px;color:var(--mut);margin-top:2px;">Code: <span class="mono">{{ p.code }}</span></div>
         </div>
         <span class="mono" style="font-size:12px;color:var(--mut);padding:4px 10px;border-radius:6px;background:var(--surf2);border:1px solid var(--line);">plans table</span>
+      </div>
+
+      <!-- Plan name -->
+      <div>
+        <label for="p-{{ p.id }}-name" style="font-size:13px;font-weight:700;color:var(--fg);">Plan name</label>
+        <input id="p-{{ p.id }}-name" class="lf-in" type="text" name="name" value="{{ p.name }}" required
+               style="margin-top:6px;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
       </div>
 
       <!-- Price (INR) -->
@@ -42,15 +46,31 @@
                style="margin-top:6px;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
       </div>
 
-      <!-- Feature pills -->
-      <div style="display:flex;flex-wrap:wrap;gap:8px;padding:6px 0;">
-        {% for k, v in (p.features or {}).items() %}
-        {% if v %}
-        <span style="padding:6px 12px;border-radius:999px;background:var(--surf2);border:1px solid var(--line);font-size:12px;font-weight:700;color:var(--fg);">
-          {{ k.replace('_', ' ')|title }}
-        </span>
-        {% endif %}
+      <!-- Capabilities (source/provider details are intentionally hidden here) -->
+      <div>
+        <label for="p-{{ p.id }}-scoring" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Scoring level</label>
+        <select id="p-{{ p.id }}-scoring" name="scoring" class="lf-in"
+                style="margin-top:6px;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
+          <option value="basic" {{ 'selected' if (p.features or {}).get('scoring') != 'full' else '' }}>Essential fit scoring</option>
+          <option value="full" {{ 'selected' if (p.features or {}).get('scoring') == 'full' else '' }}>Explainable fit scoring</option>
+        </select>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:10px;">
+        {% for key, label in [('saved_searches','Saved searches'), ('opener','AI outreach openers'), ('api_access','REST API access')] %}
+        <label style="display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);font-size:13px;font-weight:700;color:var(--fg);cursor:pointer;">
+          <input type="checkbox" name="{{ key }}" value="on" {{ 'checked' if (p.features or {}).get(key) else '' }}
+                 style="width:18px;height:18px;accent-color:var(--acc);">
+          {{ label }}
+        </label>
         {% endfor %}
+      </div>
+
+      <div style="display:flex;flex-wrap:wrap;gap:8px;padding:2px 0;">
+        {% if (p.features or {}).get('scoring') == 'full' %}<span class="lf-tag">Explainable scoring</span>{% endif %}
+        {% if (p.features or {}).get('saved_searches') %}<span class="lf-tag">Saved searches</span>{% endif %}
+        {% if (p.features or {}).get('opener') %}<span class="lf-tag">AI openers</span>{% endif %}
+        {% if (p.features or {}).get('api_access') %}<span class="lf-tag">API access</span>{% endif %}
       </div>
 
       <button type="submit" class="lf-btn" style="margin-top:auto;padding:13px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:15px;min-height:44px;cursor:pointer;">

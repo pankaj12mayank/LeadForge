@@ -22,15 +22,24 @@ def verify_password(password: str, hashed: str) -> bool:
 _serializer = URLSafeTimedSerializer(settings.SECRET_KEY, salt="leadforge-session")
 
 
-def create_session_token(user_id: int) -> str:
-    return _serializer.dumps({"uid": user_id})
+def create_session_token(user_id: int, org_id: int | None = None) -> str:
+    """Create a signed session. Older tokens contain only `uid`."""
+    return _serializer.dumps({"uid": user_id, "org_id": org_id})
+
+
+def read_session_payload(token: str, max_age: int = 60 * 60 * 24 * 30) -> dict:
+    try:
+        data = _serializer.loads(token, max_age=max_age)
+        return data if isinstance(data, dict) else {}
+    except (BadSignature, SignatureExpired, ValueError):
+        return {}
 
 
 def read_session_token(token: str, max_age: int = 60 * 60 * 24 * 30) -> int | None:
+    data = read_session_payload(token, max_age=max_age)
     try:
-        data = _serializer.loads(token, max_age=max_age)
         return int(data["uid"])
-    except (BadSignature, SignatureExpired, KeyError, ValueError):
+    except (KeyError, TypeError, ValueError):
         return None
 
 

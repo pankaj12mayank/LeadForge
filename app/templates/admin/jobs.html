@@ -5,6 +5,14 @@
 {% block content %}
 <div class="lf-view" style="display:flex;flex-direction:column;gap:20px;">
 
+  <div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;">
+    <form method="post" action="/admin/jobs/clear"
+          data-lf-confirm="Clear completed and failed jobs? This cannot be undone." data-lf-confirm-title="Clear job history" data-lf-confirm-danger="1" style="margin:0;">
+      <input type="hidden" name="scope" value="terminal">
+      <button type="submit" class="lf-btn lf-btn-ghost-danger" style="min-height:44px;">Clear job history</button>
+    </form>
+  </div>
+
   <div id="jobs-table-container" class="lf-card" style="border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);overflow:hidden;">
     <div style="overflow-x:auto;">
       <table style="width:100%;min-width:820px;border-collapse:collapse;font-size:14px;">
@@ -27,7 +35,7 @@
             <td style="padding:12px 20px;">
               <div class="mono" style="font-weight:700;color:var(--fg);">#{{ j.id }}</div>
               <div style="font-size:12px;color:var(--mut);margin-top:2px;">
-                {{ (j.payload.get('query') if j.payload and j.payload.get('query') else j.type)|capitalize }}
+                {{ (j.result_summary.get('query') if j.result_summary and j.result_summary.get('query') else j.type)|capitalize }}
               </div>
             </td>
 
@@ -38,8 +46,8 @@
 
             <!-- Leads / Target -->
             <td class="mono" style="padding:12px 10px;color:var(--fg);">
-              {% if j.payload and j.payload.get('target_count') %}
-                {{ j.payload.get('target_count') }} target
+              {% if j.result_summary and j.result_summary.get('target_count') %}
+                {{ j.result_summary.get('target_count') }} target
               {% else %}
                 {{ j.attempts }} attempts
               {% endif %}
@@ -73,11 +81,7 @@
             <td style="padding:12px 20px 12px 10px;text-align:right;white-space:nowrap;">
               <div style="display:inline-flex;align-items:center;gap:8px;">
                 {% if status_val == 'failed' or status_val == 'queued' %}
-                <form method="post" action="/admin/jobs/{{ j.id }}/retry"
-                      hx-post="/admin/jobs/{{ j.id }}/retry"
-                      hx-target="#jobs-table-container"
-                      hx-select="#jobs-table-container"
-                      style="margin:0;">
+                <form method="post" action="/admin/jobs/{{ j.id }}/retry" style="margin:0;">
                   <button type="submit" class="lf-btn lf-ghost" style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:13px;min-height:44px;">
                     Retry
                   </button>
@@ -85,12 +89,8 @@
                 {% endif %}
 
                 {% if status_val == 'running' or status_val == 'queued' %}
-                <form method="post" action="/admin/jobs/{{ j.id }}/cancel"
-                      hx-post="/admin/jobs/{{ j.id }}/cancel"
-                      hx-target="#jobs-table-container"
-                      hx-select="#jobs-table-container"
-                      style="margin:0;">
-                  <button type="submit" class="lf-btn lf-ghost" style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--bad);font-weight:700;font-size:13px;min-height:44px;">
+                <form method="post" action="/admin/jobs/{{ j.id }}/cancel" style="margin:0;">
+                  <button type="submit" class="lf-btn lf-btn-ghost-danger" style="padding:8px 12px;border-radius:10px;font-weight:700;font-size:13px;min-height:44px;">
                     Cancel
                   </button>
                 </form>

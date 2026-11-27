@@ -37,10 +37,6 @@
         </div>
       </div>
 
-      <div id="page-credit-error" style="display:none;padding:10px 14px;border-radius:10px;background:rgba(180,35,24,0.1);border:1px solid var(--bad);color:var(--bad);font-size:13px;font-weight:600;">
-        Insufficient credits. You need <span id="page-needed-credits">10</span> credits, but have only <span id="page-avail-credits">{{ credits }}</span> available.
-      </div>
-
       <div style="display:flex;justify-content:flex-end;margin-top:8px;">
         <button type="submit" id="page-search-submit" class="lf-btn" style="padding:12px 28px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:15px;min-height:44px;">
           Launch search job
@@ -117,18 +113,8 @@
     var count = parseInt(val, 10) || 0;
     var el = document.getElementById('page-reserved-text');
     if (el) el.textContent = count + ' credit' + (count === 1 ? '' : 's');
-    var err = document.getElementById('page-credit-error');
     var submit = document.getElementById('page-search-submit');
-    if (count > lfCreditsAvail) {
-      if (err) {
-        err.style.display = 'block';
-        document.getElementById('page-needed-credits').textContent = count;
-      }
-      if (submit) submit.disabled = true;
-    } else {
-      if (err) err.style.display = 'none';
-      if (submit) submit.disabled = false;
-    }
+    if (submit) submit.disabled = count > lfCreditsAvail;
   }
 
   function lfValidatePageSearch(e) {

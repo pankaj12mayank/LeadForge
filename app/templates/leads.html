@@ -69,8 +69,7 @@
   <div id="leads-table-container" class="lf-card" style="border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;overflow:hidden;">
     
     <!-- Bulk Action Header -->
-    <form id="leads-bulk-form" method="post" action="/leads/bulk"
-          hx-post="/leads/bulk" hx-target="#leads-table-container" hx-select="#leads-table-container">
+    <form id="leads-bulk-form" method="post" action="/leads/bulk">
       <input type="hidden" name="status" value="contacted">
       
       <div style="padding:14px 24px;border-bottom:1px solid var(--line);background:var(--surf2);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">

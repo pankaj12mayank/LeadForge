@@ -1,6 +1,6 @@
 """Postgres-backed job worker + saved-search scheduler.
 
-Run separately:  python -m app.worker
+Started automatically by the web app; no separate process is required.
 """
 
 from __future__ import annotations
@@ -12,10 +12,10 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
 
-from app.config import settings
 from app.db import SessionLocal
 from app.models import Job, JobStatus, Lead, Organization, Plan, Search, Subscription
 from app.services import enrich, merge, planner, quota, score, sources
+from app.services.provider_vault import resolve_provider_map
 
 log = logging.getLogger("leadforge.worker")
 POLL_INTERVAL = 3
@@ -80,8 +80,8 @@ def _done_job(db, job: Job, summary: dict) -> None:
     db.commit()
 
 
-async def _run_sources(org_id, features, plan, limit):
-    srcs = sources.get_sources(features)
+async def _run_sources(org_id, features, plan, limit, providers=None):
+    srcs = sources.get_sources(features, providers)
     coros = [s.search(plan.filters, limit) for s in srcs]
     results = await asyncio.gather(*coros, return_exceptions=True)
     leads = []
@@ -95,20 +95,21 @@ async def _run_sources(org_id, features, plan, limit):
     return leads
 
 
-async def _execute_job(org_id, search, plan_features, target):
+async def _execute_job(org_id, search, plan_features, target, providers=None):
+    providers = providers or {}
     plan_obj = await planner.plan_query(search.query if search else "leads", features=plan_features)
-    raw_leads = await _run_sources(org_id, plan_features, plan_obj, target)
+    raw_leads = await _run_sources(org_id, plan_features, plan_obj, target, providers)
     merged = merge.merge_incoming(raw_leads)
     delivered = merged[:target]
 
-    keys = {
-        "apollo": settings.APOLLO_API_KEY,
-        "hunter": settings.HUNTER_API_KEY,
-        "skrapp": settings.SKRAPP_API_KEY,
-    }
+    keys = {}
+    for name in ("apollo", "hunter", "skrapp"):
+        snap = providers.get(name)
+        if snap and snap.configured:
+            keys[name] = snap.api_key
     delivered = await enrich.enrich_batch(delivered, keys)
     is_pro = (plan_features or {}).get("code") == "pro"
-    delivered = await score.score_leads(delivered, is_pro=is_pro)
+    delivered = await score.score_leads(delivered, is_pro=is_pro, llm_provider=providers.get("llm"))
     return delivered, {
         "target_count": target,
         "collected": len(raw_leads),
@@ -152,8 +153,9 @@ def process_job(job_id: int) -> None:
             return
 
         try:
+            provider_map = resolve_provider_map(db)
             delivered, summary = asyncio.run(
-                _execute_job(org.id, search, plan_features, target)
+                _execute_job(org.id, search, plan_features, target, provider_map)
             )
         except Exception as exc:
             log.exception("job %s execution failed", job.id)
@@ -258,25 +260,30 @@ def enqueue_saved_searches(db) -> int:
     return count
 
 
-def main() -> None:
-    logging.basicConfig(level=settings.LOG_LEVEL.upper())
+def poll_once() -> None:
+    """Claim and process at most one queued job; safe to call in a loop."""
+    db = SessionLocal()
+    try:
+        recovered = _recover_stale(db)
+        if recovered:
+            log.info("recovered %s stale jobs", recovered)
+        job = _claim_job(db)
+        enqueue_saved_searches(db)
+        if job:
+            process_job(job.id)
+    except Exception as exc:  # noqa: BLE001
+        log.exception("worker loop error: %s", exc)
+    finally:
+        db.close()
+
+
+def run_forever(stop_event=None) -> None:
+    """Run the worker until `stop_event` is set (or forever if omitted)."""
     log.info("LeadForge worker starting")
-    while True:
-        db = SessionLocal()
-        try:
-            recovered = _recover_stale(db)
-            if recovered:
-                log.info("recovered %s stale jobs", recovered)
-            job = _claim_job(db)
-            enqueue_saved_searches(db)
-            if job:
-                process_job(job.id)
-        except Exception as exc:  # noqa: BLE001
-            log.exception("worker loop error: %s", exc)
-        finally:
-            db.close()
-        time.sleep(POLL_INTERVAL)
-
-
-if __name__ == "__main__":
-    main()
+    while stop_event is None or not stop_event.is_set():
+        poll_once()
+        if stop_event is None:
+            time.sleep(POLL_INTERVAL)
+        elif stop_event.wait(POLL_INTERVAL):
+            break
+    log.info("LeadForge worker stopped")

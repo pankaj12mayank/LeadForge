@@ -10,7 +10,7 @@ LeadForge is a monolithic FastAPI app backed by PostgreSQL only (no Redis/Celery
 - `app/auth/` — signup/login/logout/password reset, argon2, signed session cookie, CSRF, deps (`current_user`, `current_org_id`, `require_admin`).
 - `app/routers/` — landing, auth, dashboard, searches, leads, billing, admin, api.
 - `app/services/` — planner, llm, sources (base/apollo/websearch/places), merge, enrich, score, quota, exporter, integrations.
-- `app/worker.py` — Postgres queue (`SELECT ... FOR UPDATE SKIP LOCKED`) + scheduler, `python -m app.worker`.
+- `app/worker.py` — Postgres queue (`SELECT ... FOR UPDATE SKIP LOCKED`) + scheduler, started automatically by `app/main.py`.
 
 ## Data flow
 1. User submits one query → `searches` row + `jobs` row (queued).

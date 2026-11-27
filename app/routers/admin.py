@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
+import re
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
@@ -11,10 +13,19 @@ from app.auth.deps import require_admin
 from app.config import settings
 from app.db import get_db
 from app.models import (
-    AuditLog, Job, JobStatus, Membership, Organization,
-    Plan, Subscription, SubStatus, User,
+    AuditLog, BlogPost, EmailTemplate, Job, JobStatus, Membership, Organization,
+    NotificationSetting, Plan, ProviderConfig, SiteSetting, Subscription, SubStatus, User,
 )
+from app.services.cms import field_specs, get_cms, nested_update, parse_field, save_group
+from app.services.crypto import encrypt_secret
+from app.services.notifications import (
+    DEFAULT_EVENTS, ensure_notification_defaults, get_events, get_templates,
+    render_template, smtp_config, variables_for,
+)
+from app.services.provider_tests import fetch_models, test_provider
+from app.services.provider_vault import ensure_provider_defaults, provider_view
 from app.services.quota import add_credits, get_credits
+from app.responses import not_found, redirect_with_toast, toast_payload
 
 router = APIRouter()
 
@@ -31,6 +42,91 @@ def _render(request: Request, template: str, status_code: int = 200, user=None, 
 
 def _audit(db: Session, actor_id: int | None, action: str, target: str | None = None, meta: dict | None = None):
     db.add(AuditLog(actor_id=actor_id, action=action, target=target, meta=meta or {}))
+
+
+# ── CMS helpers ───────────────────────────────────────────────────────────
+
+_CMS_GROUP_META = {
+    "site": ("Brand & Site", "Identity, contact details and the global footer note."),
+    "seo": ("SEO & Social", "Search metadata, social preview image and social handle."),
+    "geo": ("GEO / AI Answers", "Factual answers and FAQs used by search engines and AI assistants."),
+    "hero": ("Hero Section", "Headline, subheading and the two call-to-action buttons."),
+    "proof": ("Proof Strip", "Short credibility stats shown near the top of the landing page."),
+    "problem": ("Problem Section", "The pain points this product solves."),
+    "features": ("Features Section", "Capability cards and their short descriptions."),
+    "comparison": ("Comparison Section", "Traditional tools versus LeadForge."),
+    "steps": ("How It Works", "The numbered steps from query to exported list."),
+    "answers": ("Answer Section", "The concise answer block for humans and machines."),
+    "faq": ("FAQ Section", "Common questions and answers for prospects."),
+    "final_cta": ("Final CTA", "Closing call-to-action block at the bottom of the page."),
+    "blog": ("Blog Section", "Heading and subheading for the public blog index."),
+    "footer": ("Footer", "Footer blurb, links and copyright line."),
+}
+
+
+def _cms_groups(content: dict) -> list[dict]:
+    """Group flattened field specs by the first segment of their dotted key."""
+    grouped: dict[str, list[dict]] = {}
+    for spec in field_specs(content):
+        group_key = spec["key"].split(".", 1)[0]
+        field = dict(spec)
+        raw = field.get("value")
+        if field["kind"] == "lines":
+            field["raw"] = "\n".join(str(item) for item in (raw or []))
+        elif field["kind"] == "json":
+            field["raw"] = json.dumps(raw, indent=2, ensure_ascii=False)
+            if isinstance(raw, list) and raw and isinstance(raw[0], dict):
+                field["item_keys"] = list(raw[0].keys())
+                field["item_count"] = len(raw)
+            else:
+                field["item_keys"] = []
+                field["item_count"] = len(raw or [])
+        else:
+            field["raw"] = "" if raw is None else str(raw)
+        grouped.setdefault(group_key, []).append(field)
+
+    groups = []
+    for key, fields in grouped.items():
+        title, description = _CMS_GROUP_META.get(key, (key.replace("_", " ").title(), "Editable content for this section."))
+        groups.append({"key": key, "title": title, "description": description, "fields": fields})
+    return groups
+
+
+# ── Blog helpers ──────────────────────────────────────────────────────────
+
+def _slugify(value: str) -> str:
+    """Lowercase, turn runs of non-alphanumerics into hyphens and trim edges."""
+    slug = re.sub(r"[^a-z0-9]+", "-", (value or "").strip().lower()).strip("-")
+    return slug or "post"
+
+
+def _unique_slug(db: Session, base: str, exclude_id: int | None = None) -> str:
+    slug = base
+    suffix = 2
+    while True:
+        query = db.query(BlogPost.id).filter(BlogPost.slug == slug)
+        if exclude_id is not None:
+            query = query.filter(BlogPost.id != exclude_id)
+        if query.first() is None:
+            return slug
+        slug = f"{base}-{suffix}"
+        suffix += 1
+
+
+def _blog_form_data(form) -> dict:
+    published = str(form.get("is_published", "")).lower() in {"1", "on", "true", "yes"}
+    return {
+        "title": str(form.get("title") or "").strip(),
+        "slug": str(form.get("slug") or "").strip(),
+        "excerpt": str(form.get("excerpt") or ""),
+        "body": str(form.get("body") or ""),
+        "cover_url": str(form.get("cover_url") or "").strip() or None,
+        "author": str(form.get("author") or "").strip() or "LeadForge Team",
+        "tags": [tag.strip() for tag in str(form.get("tags") or "").split(",") if tag.strip()],
+        "meta_title": str(form.get("meta_title") or "").strip() or None,
+        "meta_description": str(form.get("meta_description") or "").strip() or None,
+        "is_published": published,
+    }
 
 
 # ── Overview ──────────────────────────────────────────────────────────────
@@ -264,12 +360,12 @@ def admin_toggle_user(
 ):
     u = db.get(User, uid)
     if not u:
-        return HTMLResponse("Not found", status_code=404)
+        return not_found(request)
     u.is_active = not u.is_active
     _audit(db, user.id, "toggle_user", str(uid), {"is_active": u.is_active})
     db.commit()
     target_url = request.headers.get("referer") or "/admin/users"
-    return RedirectResponse(url=target_url, status_code=303, headers={"HX-Trigger": '{"toast":{"kind":"ok","title":"User updated"}}'})
+    return redirect_with_toast(target_url, "", "ok", "User updated")
 
 
 @router.post("/admin/orgs/{oid}/toggle")
@@ -281,14 +377,14 @@ def admin_toggle_org(
 ):
     o = db.get(Organization, oid)
     if not o:
-        return HTMLResponse("Not found", status_code=404)
+        return not_found(request)
     # Deactivate all users in org
     for m in o.memberships:
         m.user.is_active = not m.user.is_active
     _audit(db, user.id, "toggle_org", str(oid), {})
     db.commit()
     target_url = request.headers.get("referer") or "/admin/users"
-    return RedirectResponse(url=target_url, status_code=303, headers={"HX-Trigger": '{"toast":{"kind":"ok","title":"Org updated"}}'})
+    return redirect_with_toast(target_url, "", "ok", "Org updated")
 
 
 @router.post("/admin/orgs/{oid}/credits")
@@ -304,7 +400,7 @@ def admin_grant_credits(
     _audit(db, user.id, "grant_credits", str(oid), {"amount": amount, "reason": reason})
     db.commit()
     target_url = request.headers.get("referer") or "/admin/users"
-    return RedirectResponse(url=target_url, status_code=303, headers={"HX-Trigger": '{"toast":{"kind":"ok","title":"Credits granted"}}'})
+    return redirect_with_toast(target_url, "", "ok", "Credits granted")
 
 
 @router.post("/admin/orgs/{oid}/plan")
@@ -323,12 +419,12 @@ def admin_change_plan(
     )
     plan = db.query(Plan).filter(Plan.code == plan_code).first()
     if not sub or not plan:
-        return HTMLResponse("Not found", status_code=404)
+        return not_found(request)
     sub.plan_id = plan.id
     _audit(db, user.id, "change_plan", str(oid), {"plan": plan_code})
     db.commit()
     target_url = request.headers.get("referer") or "/admin/users"
-    return RedirectResponse(url=target_url, status_code=303, headers={"HX-Trigger": '{"toast":{"kind":"ok","title":"Plan changed"}}'})
+    return redirect_with_toast(target_url, "", "ok", "Plan changed")
 
 
 # ── Jobs ──────────────────────────────────────────────────────────────────
@@ -363,7 +459,7 @@ def admin_retry_job(
 ):
     j = db.get(Job, jid)
     if not j:
-        return HTMLResponse("Not found", status_code=404)
+        return not_found(request)
     j.status = JobStatus.queued
     j.locked_at = None
     j.run_after = datetime.now(timezone.utc)
@@ -371,7 +467,7 @@ def admin_retry_job(
     _audit(db, user.id, "retry_job", str(jid), {})
     db.commit()
     target_url = request.headers.get("referer") or "/admin/jobs"
-    return RedirectResponse(url=target_url, status_code=303, headers={"HX-Trigger": '{"toast":{"kind":"ok","title":"Job retried"}}'})
+    return redirect_with_toast(target_url, "", "ok", "Job retried")
 
 
 @router.post("/admin/jobs/{jid}/cancel")
@@ -383,13 +479,31 @@ def admin_cancel_job(
 ):
     j = db.get(Job, jid)
     if not j:
-        return HTMLResponse("Not found", status_code=404)
+        return not_found(request)
     j.status = JobStatus.failed
     j.error = "cancelled by admin"
     _audit(db, user.id, "cancel_job", str(jid), {})
     db.commit()
     target_url = request.headers.get("referer") or "/admin/jobs"
-    return RedirectResponse(url=target_url, status_code=303, headers={"HX-Trigger": '{"toast":{"kind":"ok","title":"Job cancelled"}}'})
+    return redirect_with_toast(target_url, "", "ok", "Job cancelled")
+
+
+@router.post("/admin/jobs/clear")
+def admin_clear_jobs(
+    request: Request,
+    scope: str = Form("terminal"),
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Clear job history. Terminal jobs are cleared by default; `all` is explicit."""
+    query = db.query(Job)
+    if scope != "all":
+        query = query.filter(Job.status.in_([JobStatus.done, JobStatus.failed]))
+    count = query.delete(synchronize_session=False)
+    _audit(db, user.id, "clear_jobs", None, {"deleted": count, "scope": scope})
+    db.commit()
+    target_url = request.headers.get("referer") or "/admin/jobs"
+    return redirect_with_toast(target_url, f"Deleted {count} job(s).", "ok", "Jobs cleared")
 
 
 # ── Plans ─────────────────────────────────────────────────────────────────
@@ -417,25 +531,75 @@ def admin_plans(
 def admin_edit_plan(
     request: Request,
     pid: int,
+    name: str = Form(...),
     price_inr: int = Form(...),
     monthly_credits: int = Form(...),
     seats: int = Form(...),
+    scoring: str = Form("basic"),
+    saved_searches: str = Form(""),
+    opener: str = Form(""),
+    api_access: str = Form(""),
     user=Depends(require_admin),
     db: Session = Depends(get_db),
 ):
     plan = db.get(Plan, pid)
     if not plan:
-        return HTMLResponse("Not found", status_code=404)
+        return not_found(request)
+    # Source/provider configuration is managed in the provider vault, never in plans.
+    features = dict(plan.features or {})
+    features["scoring"] = "full" if scoring == "full" else "basic"
+    features["saved_searches"] = str(saved_searches).lower() in {"1", "on", "true", "yes"}
+    features["opener"] = str(opener).lower() in {"1", "on", "true", "yes"}
+    features["api_access"] = str(api_access).lower() in {"1", "on", "true", "yes"}
+    plan.name = name.strip() or plan.name
     plan.price_inr = price_inr
     plan.monthly_credits = monthly_credits
     plan.seats = seats
-    _audit(db, user.id, "edit_plan", str(pid), {"price": price_inr, "credits": monthly_credits, "seats": seats})
+    plan.features = features
+    _audit(db, user.id, "edit_plan", str(pid), {
+        "name": plan.name,
+        "price": price_inr,
+        "credits": monthly_credits,
+        "seats": seats,
+        "scoring": features["scoring"],
+        "saved_searches": features["saved_searches"],
+        "opener": features["opener"],
+        "api_access": features["api_access"],
+    })
     db.commit()
     target_url = request.headers.get("referer") or "/admin/plans"
-    return RedirectResponse(url=target_url, status_code=303, headers={"HX-Trigger": '{"toast":{"kind":"ok","title":"Plan updated"}}'})
+    return redirect_with_toast(target_url, "", "ok", "Plan updated")
 
 
-# ── Provider health ───────────────────────────────────────────────────────
+# ── Provider vault ────────────────────────────────────────────────────────
+
+def _flag(value: str | None) -> bool:
+    return str(value or "").lower() in {"1", "on", "true", "yes"}
+
+
+def _json_object(value: str | None) -> dict:
+    try:
+        parsed = json.loads(value or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _apply_provider_form(row: ProviderConfig, *, key: str, name: str, kind: str, category: str,
+                         base_url: str, model: str, api_key: str, config_json: str,
+                         enabled: str, is_public: str) -> None:
+    row.key = key.strip().lower()
+    row.display_name = name.strip() or row.display_name
+    row.kind = kind.strip() or "custom"
+    row.category = category.strip() or "General"
+    row.base_url = base_url.strip() or None
+    row.model = model.strip() or None
+    row.config_json = _json_object(config_json)
+    row.enabled = _flag(enabled)
+    row.is_public = _flag(is_public)
+    if api_key.strip():
+        row.secret_ciphertext = encrypt_secret(api_key.strip())
+
 
 @router.get("/admin/providers")
 def admin_providers(
@@ -443,26 +607,258 @@ def admin_providers(
     user=Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    providers = [
-        {"name": "Apollo", "kind": "Email & People Data", "env": "APOLLO_API_KEY", "ok": bool(settings.APOLLO_API_KEY)},
-        {"name": "Hunter", "kind": "Email Verification", "env": "HUNTER_API_KEY", "ok": bool(settings.HUNTER_API_KEY)},
-        {"name": "Skrapp", "kind": "B2B Email Finder", "env": "SKRAPP_API_KEY", "ok": bool(settings.SKRAPP_API_KEY)},
-        {"name": "Tavily/Serper", "kind": "Web Search Engine", "env": "TAVILY_API_KEY / SERPER", "ok": bool(settings.TAVILY_API_KEY or settings.SERPER_API_KEY)},
-        {"name": "Google Places", "kind": "Local Business Discovery", "env": "GOOGLE_PLACES_API_KEY", "ok": bool(settings.GOOGLE_PLACES_API_KEY)},
-        {"name": "OpenAI/Ollama", "kind": "AI Scoring & LLM", "env": "LLM_PROVIDER", "ok": settings.LLM_PROVIDER != "none"},
-        {"name": "Razorpay", "kind": "Billing & Subscriptions", "env": "RAZORPAY_KEY_ID", "ok": bool(settings.RAZORPAY_KEY_ID)},
-        {"name": "LeadOps", "kind": "Orchestration Webhook", "env": "LEADOPS_URL", "ok": bool(settings.LEADOPS_URL)},
-    ]
+    ensure_provider_defaults(db)
+    db.commit()
+    rows = db.query(ProviderConfig).order_by(ProviderConfig.category, ProviderConfig.display_name).all()
     return _render(
         request,
         "admin/providers.html",
         active_page="providers",
-        page_title="Provider Health",
-        page_sub="API keys and external service connectivity",
-        providers=providers,
+        page_title="Provider Vault",
+        page_sub="Encrypted credentials, safe connection tests and public directory providers",
+        providers=[provider_view(row) for row in rows],
         settings=settings,
         user=user,
     )
+
+
+@router.post("/admin/providers/new")
+def admin_new_provider(
+    request: Request,
+    key: str = Form(...),
+    display_name: str = Form(...),
+    kind: str = Form("custom"),
+    category: str = Form("Custom"),
+    base_url: str = Form(""),
+    model: str = Form(""),
+    api_key: str = Form(""),
+    config_json: str = Form("{}"),
+    enabled: str = Form("on"),
+    is_public: str = Form(""),
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    clean_key = re.sub(r"[^a-z0-9_-]", "-", key.strip().lower())
+    if not clean_key or db.query(ProviderConfig).filter(ProviderConfig.key == clean_key).first():
+        return redirect_with_toast("/admin/providers", "Use a unique key.", "warn", "Provider not added")
+    row = ProviderConfig(key=clean_key, is_custom=True, secret_ciphertext=None, config_json={})
+    _apply_provider_form(row, key=clean_key, name=display_name, kind=kind, category=category,
+                         base_url=base_url, model=model, api_key=api_key,
+                         config_json=config_json, enabled=enabled, is_public=is_public)
+    db.add(row)
+    _audit(db, user.id, "create_provider", clean_key, {"kind": row.kind, "custom": True})
+    db.commit()
+    return redirect_with_toast("/admin/providers", display_name, "ok", "Provider added")
+
+
+@router.post("/admin/providers/{pid}/edit")
+def admin_edit_provider(
+    request: Request,
+    pid: int,
+    display_name: str = Form(...),
+    kind: str = Form("custom"),
+    category: str = Form("General"),
+    base_url: str = Form(""),
+    model: str = Form(""),
+    api_key: str = Form(""),
+    config_json: str = Form("{}"),
+    enabled: str = Form("on"),
+    is_public: str = Form(""),
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(ProviderConfig, pid)
+    if not row:
+        return not_found(request)
+    _apply_provider_form(row, key=row.key, name=display_name, kind=kind, category=category,
+                         base_url=base_url, model=model, api_key=api_key,
+                         config_json=config_json, enabled=enabled, is_public=is_public)
+    _audit(db, user.id, "edit_provider", row.key, {"kind": row.kind})
+    db.commit()
+    return redirect_with_toast("/admin/providers", display_name, "ok", "Provider saved")
+
+
+@router.post("/admin/providers/{pid}/delete")
+def admin_delete_provider(
+    request: Request,
+    pid: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(ProviderConfig, pid)
+    if not row:
+        return not_found(request)
+    if not row.is_custom:
+        return redirect_with_toast("/admin/providers", "System providers cannot be deleted; disable it instead.", "warn", "Built-in provider")
+    key = row.key
+    db.delete(row)
+    _audit(db, user.id, "delete_provider", key, {})
+    db.commit()
+    return redirect_with_toast("/admin/providers", key, "ok", "Provider deleted")
+
+
+@router.post("/admin/providers/{pid}/test")
+def admin_test_provider(
+    request: Request,
+    pid: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(ProviderConfig, pid)
+    if not row:
+        return not_found(request)
+    ok, message = test_provider(db, row)
+    row.last_test_status = "ok" if ok else "failed"
+    row.last_test_message = message
+    row.last_tested_at = datetime.now(timezone.utc)
+    _audit(db, user.id, "test_provider", row.key, {"result": "ok" if ok else "failed"})
+    db.commit()
+    return redirect_with_toast("/admin/providers", message, "ok" if ok else "warn", f"{row.display_name}: {'Connected' if ok else 'Failed'}")
+
+
+@router.post("/admin/providers/{pid}/reveal")
+def admin_reveal_provider(
+    pid: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(ProviderConfig, pid)
+    if not row:
+        return JSONResponse(
+            {"secret": "", **toast_payload("bad", "That provider was not found.", "Reveal failed")},
+            status_code=404,
+        )
+    from app.services.crypto import decrypt_secret
+    _audit(db, user.id, "reveal_provider", row.key, {})
+    db.commit()
+    return JSONResponse({"secret": decrypt_secret(row.secret_ciphertext) or ""})
+
+
+@router.post("/admin/providers/{pid}/models")
+def admin_provider_models(
+    pid: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(ProviderConfig, pid)
+    if not row:
+        return JSONResponse(
+            {"models": [], **toast_payload("bad", "That provider was not found.", "Model fetch failed")},
+            status_code=404,
+        )
+    return JSONResponse({"models": fetch_models(db, row)})
+
+
+# ── Notifications ─────────────────────────────────────────────────────────
+
+@router.get("/admin/notifications")
+def admin_notifications(
+    request: Request,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    ensure_notification_defaults(db)
+    db.commit()
+    return _render(
+        request,
+        "admin/notifications.html",
+        active_page="notifications",
+        page_title="Notifications & Email",
+        page_sub="SMTP delivery, event switches and editable theme-based email templates",
+        events=get_events(db),
+        templates=get_templates(db),
+        smtp=smtp_config(db),
+        settings=settings,
+        user=user,
+    )
+
+
+@router.post("/admin/notifications/save")
+async def admin_save_notifications(
+    request: Request,
+    smtp_host: str = Form(""),
+    smtp_port: int = Form(587),
+    smtp_user: str = Form(""),
+    smtp_password: str = Form(""),
+    smtp_from: str = Form(""),
+    smtp_tls: str = Form(""),
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    ensure_provider_defaults(db)
+    form = await request.form()
+    smtp = db.query(ProviderConfig).filter(ProviderConfig.key == "smtp").first()
+    smtp.config_json = {
+        "host": smtp_host.strip() or None,
+        "port": smtp_port,
+        "user": smtp_user.strip() or None,
+        "from": smtp_from.strip() or settings.SMTP_FROM,
+        "tls": _flag(smtp_tls),
+    }
+    if smtp_password.strip():
+        smtp.secret_ciphertext = encrypt_secret(smtp_password.strip())
+    smtp.enabled = bool(smtp_host.strip())
+
+    for key in DEFAULT_EVENTS:
+        row = db.get(NotificationSetting, key)
+        if row:
+            row.enabled = _flag(form.get(f"event_{key}"))
+    for key in form.keys():
+        if not key.startswith("template_"):
+            continue
+        template_key = key[len("template_"):]
+        template = db.query(EmailTemplate).filter(EmailTemplate.key == template_key).first()
+        if not template:
+            continue
+        subject = form.get(f"subject_{template_key}")
+        text_body = form.get(f"text_{template_key}")
+        html_body = form.get(f"html_{template_key}")
+        theme = form.get(f"theme_{template_key}")
+        if subject is not None:
+            template.subject = subject
+        if text_body is not None:
+            template.text_body = text_body
+        if html_body is not None:
+            template.html_body = html_body
+        if theme in {"light", "dark"}:
+            template.theme = theme
+
+    _audit(db, user.id, "update_notifications", None, {"smtp_host": smtp_host})
+    db.commit()
+    return redirect_with_toast("/admin/notifications", "SMTP and templates updated.", "ok", "Notifications saved")
+
+
+@router.post("/admin/notifications/smtp/test")
+def admin_test_smtp(
+    request: Request,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    ensure_provider_defaults(db)
+    smtp = db.query(ProviderConfig).filter(ProviderConfig.key == "smtp").first()
+    ok, message = test_provider(db, smtp)
+    smtp.last_test_status = "ok" if ok else "failed"
+    smtp.last_test_message = message
+    smtp.last_tested_at = datetime.now(timezone.utc)
+    _audit(db, user.id, "test_smtp", None, {"result": "ok" if ok else "failed"})
+    db.commit()
+    return redirect_with_toast("/admin/notifications", message, "ok" if ok else "warn", "SMTP test")
+
+
+@router.post("/admin/notifications/preview/{key}")
+def admin_preview_template(
+    key: str,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    template = db.query(EmailTemplate).filter(EmailTemplate.key == key).first()
+    if not template:
+        return JSONResponse(
+            {"ok": False, **toast_payload("bad", "Template not found.", "Preview failed")},
+            status_code=404,
+        )
+    _, _, html = render_template(template, variables_for(key, {}))
+    return HTMLResponse(html or "<p>No HTML body configured.</p>")
 
 
 # ── Audit log ─────────────────────────────────────────────────────────────
@@ -484,3 +880,238 @@ def admin_audit(
         settings=settings,
         user=user,
     )
+
+
+# ── Site CMS ──────────────────────────────────────────────────────────────
+
+@router.get("/admin/cms")
+def admin_cms(
+    request: Request,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    content = get_cms(db)
+    groups = _cms_groups(content)
+    return _render(
+        request,
+        "admin/cms.html",
+        active_page="cms",
+        page_title="Site CMS",
+        page_sub="Edit landing-page copy, SEO tags, FAQs and AI answers without touching code",
+        groups=groups,
+        total_fields=sum(len(group["fields"]) for group in groups),
+        content=content,
+        settings=settings,
+        user=user,
+    )
+
+
+@router.post("/admin/cms/{group}/save")
+async def admin_save_cms(
+    request: Request,
+    group: str,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    kinds = {
+        spec["key"]: spec["kind"]
+        for spec in field_specs(get_cms(db))
+        if "." in spec["key"] and spec["key"].split(".", 1)[0] == group
+    }
+    if not kinds:
+        return not_found(request, "That CMS section was not found.")
+
+    form = await request.form()
+    updates: dict = {}
+    changed: list[str] = []
+    for key, raw in form.items():
+        if key not in kinds:
+            continue
+        try:
+            value = parse_field(kinds[key], str(raw))
+        except (ValueError, TypeError) as exc:
+            return redirect_with_toast("/admin/cms", f"{key}: {exc}", "bad", "CMS value not saved")
+        nested_update(updates, key.split(".", 1)[1], value)
+        changed.append(key)
+
+    save_group(db, group, updates)
+    _audit(db, user.id, "cms_update", group, {"fields": changed})
+    db.commit()
+    return redirect_with_toast("/admin/cms", f"Updated {len(changed)} field(s) in {group}.", "ok", "CMS section saved")
+
+
+# ── Blog & Articles ───────────────────────────────────────────────────────
+
+@router.get("/admin/blog")
+def admin_blog_list(
+    request: Request,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    posts = db.query(BlogPost).order_by(BlogPost.created_at.desc()).all()
+    count = len(posts)
+    return _render(
+        request,
+        "admin/blog_list.html",
+        active_page="blog",
+        page_title="Blog & Articles",
+        page_sub=f"{count} article{'s' if count != 1 else ''} — manage drafts, publishing and metadata",
+        posts=posts,
+        settings=settings,
+        user=user,
+    )
+
+
+@router.get("/admin/blog/new")
+def admin_blog_new(
+    request: Request,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return _render(
+        request,
+        "admin/blog_edit.html",
+        active_page="blog",
+        page_title="New article",
+        page_sub="Write and publish an article for the public blog",
+        post=None,
+        post_body="",
+        settings=settings,
+        user=user,
+    )
+
+
+@router.get("/admin/blog/{pid}/edit")
+def admin_blog_edit(
+    request: Request,
+    pid: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    post = db.get(BlogPost, pid)
+    if not post:
+        return not_found(request)
+    return _render(
+        request,
+        "admin/blog_edit.html",
+        active_page="blog",
+        page_title="Edit article",
+        page_sub=f"Editing “{post.title}”",
+        post=post,
+        post_body=post.body or "",
+        settings=settings,
+        user=user,
+    )
+
+
+@router.post("/admin/blog/new")
+async def admin_blog_create(
+    request: Request,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    data = _blog_form_data(await request.form())
+    if not data["title"]:
+        return redirect_with_toast("/admin/blog/new", "A title is required.", "bad", "Article not created")
+
+    base_slug = _slugify(data["slug"] or data["title"])
+    slug = _unique_slug(db, base_slug)
+    now = datetime.now(timezone.utc)
+    post = BlogPost(
+        title=data["title"],
+        slug=slug,
+        excerpt=data["excerpt"],
+        body=data["body"],
+        cover_url=data["cover_url"],
+        author=data["author"],
+        tags=data["tags"],
+        meta_title=data["meta_title"],
+        meta_description=data["meta_description"],
+        is_published=data["is_published"],
+        published_at=now if data["is_published"] else None,
+        created_at=now,
+    )
+    db.add(post)
+    db.flush()
+    _audit(db, user.id, "blog_create", str(post.id), {"slug": slug, "is_published": post.is_published})
+    db.commit()
+    return redirect_with_toast("/admin/blog", f"“{post.title}” was saved as a draft." if not post.is_published else f"“{post.title}” is live.", "ok", "Article created")
+
+
+@router.post("/admin/blog/{pid}/update")
+async def admin_blog_update(
+    request: Request,
+    pid: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    post = db.get(BlogPost, pid)
+    if not post:
+        return not_found(request)
+
+    data = _blog_form_data(await request.form())
+    if not data["title"]:
+        return redirect_with_toast(f"/admin/blog/{pid}/edit", "A title is required.", "bad", "Article not saved")
+
+    base_slug = _slugify(data["slug"] or data["title"])
+    post.slug = _unique_slug(db, base_slug, exclude_id=pid)
+    post.title = data["title"]
+    post.excerpt = data["excerpt"]
+    post.body = data["body"]
+    post.cover_url = data["cover_url"]
+    post.author = data["author"]
+    post.tags = data["tags"]
+    post.meta_title = data["meta_title"]
+    post.meta_description = data["meta_description"]
+
+    was_published = bool(post.is_published)
+    post.is_published = data["is_published"]
+    if post.is_published and not was_published:
+        post.published_at = datetime.now(timezone.utc)
+    elif not post.is_published:
+        post.published_at = None
+    elif post.published_at is None:
+        post.published_at = datetime.now(timezone.utc)
+
+    _audit(db, user.id, "blog_update", str(pid), {"slug": post.slug, "is_published": post.is_published})
+    db.commit()
+    return redirect_with_toast("/admin/blog", f"“{post.title}” was saved.", "ok", "Article updated")
+
+
+@router.post("/admin/blog/{pid}/publish")
+def admin_blog_toggle_publish(
+    request: Request,
+    pid: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    post = db.get(BlogPost, pid)
+    if not post:
+        return not_found(request)
+
+    post.is_published = not post.is_published
+    if post.is_published:
+        post.published_at = datetime.now(timezone.utc)
+    else:
+        post.published_at = None
+    _audit(db, user.id, "blog_publish", str(pid), {"is_published": post.is_published})
+    db.commit()
+    return redirect_with_toast("/admin/blog", f"“{post.title}” updated.", "ok", "Article published" if post.is_published else "Article unpublished")
+
+
+@router.post("/admin/blog/{pid}/delete")
+def admin_blog_delete(
+    request: Request,
+    pid: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    post = db.get(BlogPost, pid)
+    if not post:
+        return not_found(request)
+
+    title = post.title
+    db.delete(post)
+    _audit(db, user.id, "blog_delete", str(pid), {"title": title})
+    db.commit()
+    return redirect_with_toast("/admin/blog", f"“{title}” was removed.", "ok", "Article deleted")

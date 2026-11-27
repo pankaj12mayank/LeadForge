@@ -1,0 +1,218 @@
+{% extends "layouts/admin.html" %}
+{% set active_page = 'cms' %}
+{% block title %}Site CMS — LeadForge{% endblock %}
+
+{% block content %}
+<div class="lf-cms-shell">
+
+  <div class="lf-cms-topbar">
+    <div class="lf-cms-heading">
+      <div class="lf-section-label">CONTENT STUDIO</div>
+      <h1>Site CMS</h1>
+      <p>Edit every public section. Changes go live the moment you save.</p>
+    </div>
+    <div class="lf-cms-top-actions">
+      <a href="/" target="_blank" rel="noopener" class="lf-btn lf-ghost">View live site &nearr;</a>
+      <button type="submit" form="" class="lf-btn lf-primary-btn" id="lf-cms-top-save">Save section</button>
+    </div>
+  </div>
+
+  <div class="lf-cms-toolbar">
+    <label class="lf-cms-search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+      <input id="cms-search" type="search" placeholder="Find a section or field…" aria-label="Search CMS sections">
+    </label>
+    <span class="lf-cms-count">{{ groups|length }} sections &bull; {{ total_fields }} fields</span>
+  </div>
+
+  <div class="lf-cms-layout">
+    <aside class="lf-cms-nav" aria-label="CMS sections">
+      {% for group in groups %}
+      <button type="button" class="lf-cms-nav-btn {{ 'active' if loop.first else '' }}"
+              data-cms-group="{{ group.key }}" data-cms-label="{{ group.title }}">
+        <span class="lf-cms-nav-dot"></span>
+        <span class="lf-cms-nav-text">
+          <strong>{{ group.title }}</strong>
+          <small>{{ group.fields|length }} fields</small>
+        </span>
+        <span class="lf-cms-dirty" hidden>Unsaved</span>
+      </button>
+      {% endfor %}
+    </aside>
+
+    <main class="lf-cms-main">
+      {% for group in groups %}
+      <form method="post" action="/admin/cms/{{ group.key }}/save"
+            class="lf-cms-card {{ '' if loop.first else 'is-hidden' }}"
+            data-cms-form="{{ group.key }}">
+
+        <div class="lf-cms-card-head">
+          <div>
+            <div class="lf-section-label">{{ group.key|replace('_',' ')|upper }}</div>
+            <h2>{{ group.title }}</h2>
+            <p>{{ group.description }}</p>
+          </div>
+          <span class="lf-cms-status">Saved</span>
+        </div>
+
+        <div class="lf-cms-fields">
+          {% for field in group.fields %}
+          {% set field_id = 'cms-' ~ field.key|replace('.', '-') %}
+          <div class="lf-cms-field {% if field.kind != 'text' %}lf-cms-field-wide{% endif %}" data-cms-field="{{ field.key }}">
+
+            <div class="lf-cms-field-head">
+              <label for="{{ field_id }}">{{ field.label }}</label>
+              <span class="mono">{{ field.key }}</span>
+            </div>
+
+            {% if field.kind == 'text' %}
+              <input id="{{ field_id }}" name="{{ field.key }}" type="text" class="lf-in lf-cms-input" value="{{ field.raw }}">
+
+            {% elif field.kind == 'textarea' %}
+              <textarea id="{{ field_id }}" name="{{ field.key }}" class="lf-in lf-cms-input" rows="4">{{ field.raw }}</textarea>
+              <p class="lf-cms-help">Long-form copy. Line breaks are preserved.</p>
+
+            {% elif field.kind == 'lines' %}
+              <input id="{{ field_id }}" type="hidden" name="{{ field.key }}" value="{{ field.raw }}">
+              <div class="lf-cms-list" data-cms-list="lines" data-cms-target="{{ field_id }}">
+                {% for line in field.value %}<div class="lf-cms-row"><input type="text" class="lf-in lf-cms-row-input" value="{{ line }}" aria-label="{{ field.label }} item"><button type="button" class="lf-cms-remove" aria-label="Remove item">&times;</button></div>{% endfor %}
+              </div>
+              <template id="tpl-{{ field_id }}"><div class="lf-cms-row"><input type="text" class="lf-in lf-cms-row-input" aria-label="{{ field.label }} item"><button type="button" class="lf-cms-remove" aria-label="Remove item">&times;</button></div></template>
+              <div class="lf-cms-list-actions"><button type="button" class="lf-btn lf-ghost lf-cms-add" data-cms-add="tpl-{{ field_id }}">+ Add item</button><span class="lf-cms-help">One item per row.</span></div>
+
+            {% elif field.kind == 'json' and field.item_keys %}
+              <input id="{{ field_id }}" type="hidden" name="{{ field.key }}" value="{{ field.raw }}">
+              <div class="lf-cms-list" data-cms-list="json" data-cms-target="{{ field_id }}" data-cms-keys="{{ field.item_keys|join(',') }}">
+                {% for item in field.value %}
+                <div class="lf-cms-row lf-cms-object-row">
+                  {% for key in field.item_keys %}
+                  <label><span>{{ key|replace('_',' ')|title }}</span><input type="text" class="lf-in lf-cms-row-input" data-cms-key="{{ key }}" value="{{ item.get(key, '') }}" aria-label="{{ key }}"></label>
+                  {% endfor %}
+                  <button type="button" class="lf-cms-remove" aria-label="Remove item">&times;</button>
+                </div>
+                {% endfor %}
+              </div>
+              <template id="tpl-{{ field_id }}"><div class="lf-cms-row lf-cms-object-row">{% for key in field.item_keys %}<label><span>{{ key|replace('_',' ')|title }}</span><input type="text" class="lf-in lf-cms-row-input" data-cms-key="{{ key }}" aria-label="{{ key }}"></label>{% endfor %}<button type="button" class="lf-cms-remove" aria-label="Remove item">&times;</button></div></template>
+              <div class="lf-cms-list-actions"><button type="button" class="lf-btn lf-ghost lf-cms-add" data-cms-add="tpl-{{ field_id }}">+ Add row</button><span class="lf-cms-help">Structured editor — no JSON to write.</span></div>
+
+            {% else %}
+              <details class="lf-cms-advanced">
+                <summary>Advanced JSON editor</summary>
+                <textarea id="{{ field_id }}" name="{{ field.key }}" class="lf-in lf-cms-input mono" rows="10">{{ field.raw }}</textarea>
+                <p class="lf-cms-help">Expected format: a JSON list. Only change this if you need a custom structure.</p>
+              </details>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+
+        <div class="lf-cms-savebar">
+          <button type="submit" class="lf-btn lf-primary-btn">Save {{ group.title }}</button>
+          <span>Only this section is updated.</span>
+        </div>
+      </form>
+      {% endfor %}
+    </main>
+  </div>
+</div>
+
+<script>
+(function () {
+  var forms = Array.prototype.slice.call(document.querySelectorAll('[data-cms-form]'));
+  var navButtons = Array.prototype.slice.call(document.querySelectorAll('[data-cms-group]'));
+  var search = document.getElementById('cms-search');
+  var topSave = document.getElementById('lf-cms-top-save');
+  var activeKey = (location.hash || '').replace('#', '') || forms[0]?.dataset.cmsForm;
+
+  function selectGroup(key) {
+    var found = false;
+    forms.forEach(function (form) {
+      var match = form.dataset.cmsForm === key;
+      form.classList.toggle('is-hidden', !match);
+      if (match) found = true;
+    });
+    navButtons.forEach(function (btn) { btn.classList.toggle('active', btn.dataset.cmsGroup === key); });
+    if (!found && forms[0]) {
+      key = forms[0].dataset.cmsForm;
+      forms[0].classList.remove('is-hidden');
+    }
+    if (history.replaceState) history.replaceState(null, '', '#' + key); else location.hash = key;
+    activeKey = key;
+    var target = document.querySelector('[data-cms-form="' + key + '"]');
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  navButtons.forEach(function (btn) { btn.addEventListener('click', function () { selectGroup(btn.dataset.cmsGroup); }); });
+  if (activeKey) selectGroup(activeKey);
+
+  if (search) {
+    search.addEventListener('input', function () {
+      var q = search.value.trim().toLowerCase();
+      navButtons.forEach(function (btn) {
+        var text = (btn.dataset.cmsLabel + ' ' + btn.textContent).toLowerCase();
+        btn.classList.toggle('is-filtered', q && text.indexOf(q) === -1);
+      });
+      forms.forEach(function (form) {
+        var text = form.textContent.toLowerCase();
+        form.classList.toggle('is-search-hidden', !!q && text.indexOf(q) === -1 && form.dataset.cmsForm !== activeKey);
+      });
+    });
+  }
+
+  function syncLists(form) {
+    form.querySelectorAll('[data-cms-list]').forEach(function (list) {
+      var kind = list.dataset.cmsList;
+      var target = document.getElementById(list.dataset.cmsTarget);
+      if (!target) return;
+      var rows = Array.prototype.slice.call(list.querySelectorAll('.lf-cms-row'));
+      if (kind === 'lines') {
+        target.value = rows.map(function (row) { return (row.querySelector('.lf-cms-row-input')?.value || '').trim(); }).filter(Boolean).join('\n');
+      } else {
+        var keys = (list.dataset.cmsKeys || '').split(',').filter(Boolean);
+        target.value = JSON.stringify(rows.map(function (row) {
+          var obj = {};
+          keys.forEach(function (key) { obj[key] = row.querySelector('[data-cms-key="' + key + '"]')?.value || ''; });
+          return obj;
+        }), null, 2);
+      }
+    });
+  }
+
+  forms.forEach(function (form) {
+    form.addEventListener('submit', function () { syncLists(form); });
+    form.addEventListener('input', function () {
+      var card = form.closest('[data-cms-form]');
+      var status = form.querySelector('.lf-cms-status');
+      var nav = document.querySelector('[data-cms-group="' + form.dataset.cmsForm + '"]');
+      if (status) status.textContent = 'Unsaved changes';
+      if (nav) nav.querySelector('.lf-cms-dirty')?.removeAttribute('hidden');
+    });
+  });
+
+  topSave.addEventListener('click', function () {
+    var form = document.querySelector('[data-cms-form="' + activeKey + '"]');
+    if (form) form.requestSubmit();
+  });
+
+  document.addEventListener('click', function (event) {
+    var add = event.target.closest('[data-cms-add]');
+    if (add) {
+      var tpl = document.getElementById(add.dataset.cmsAdd);
+      var list = add.closest('.lf-cms-field').querySelector('[data-cms-list]');
+      if (tpl && list) {
+        list.appendChild(tpl.content.cloneNode(true));
+        list.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }
+    var remove = event.target.closest('.lf-cms-remove');
+    if (remove) {
+      var row = remove.closest('.lf-cms-row');
+      if (row) {
+        row.remove();
+        row.closest('form').dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }
+  });
+})();
+</script>
+{% endblock %}

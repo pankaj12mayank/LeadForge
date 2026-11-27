@@ -1,16 +1,37 @@
 from __future__ import annotations
 
 import logging
+import threading
 from contextlib import asynccontextmanager
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from pathlib import Path
+from app.auth.deps import is_system_owner
 from app.config import settings
+from app.db import SessionLocal
 from app.models import *  # noqa: F401
+from app.services.cms import get_cms
+from app.services.markdown import render_markdown
+from app.services.seo import json_ld as build_json_ld
+from app.responses import hx_toast, redirect_with_toast
+
+def _safe_redirect_target(request: Request) -> str:
+    target = request.headers.get("referer") or "/"
+    parsed = urlparse(target)
+    if parsed.netloc and parsed.netloc != request.url.netloc:
+        return "/"
+    if parsed.path == request.url.path:
+        return "/"
+    safe = parsed.path or "/"
+    return safe + ("?" + parsed.query if parsed.query else "")
+
 
 _APP_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(_APP_DIR / "templates"))
@@ -36,6 +57,23 @@ except Exception as _err:
 
 _env.globals["hasattr"] = hasattr
 _env.globals["getattr"] = getattr
+_env.globals["is_system_owner"] = is_system_owner
+_env.globals["home_url"] = lambda user: "/admin" if is_system_owner(user) else "/dashboard"
+
+
+def _cms_content():
+    """CMS content for templates; a short-lived session per render keeps edits instant."""
+    db = SessionLocal()
+    try:
+        return get_cms(db)
+    finally:
+        db.close()
+
+
+_env.globals["cms"] = _cms_content
+_env.globals["markdown"] = render_markdown
+_env.globals["json_ld"] = build_json_ld
+_env.globals["settings"] = settings
 
 # Design theme tokens (exact values from docs/design/LeadForge Design System.html)
 _env.globals["THEME_LIGHT"] = (
@@ -52,10 +90,32 @@ _env.globals["THEME_DARK"] = (
 )
 
 
+_worker_thread: threading.Thread | None = None
+_worker_stop: threading.Event | None = None
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Start the embedded worker with the web app; no separate terminal needed."""
+    global _worker_thread, _worker_stop
     logging.basicConfig(level=settings.LOG_LEVEL.upper())
-    yield
+
+    from app.worker import run_forever
+
+    _worker_stop = threading.Event()
+    _worker_thread = threading.Thread(
+        target=run_forever,
+        args=(_worker_stop,),
+        name="leadforge-worker",
+        daemon=True,
+    )
+    _worker_thread.start()
+    try:
+        yield
+    finally:
+        _worker_stop.set()
+        if _worker_thread.is_alive():
+            _worker_thread.join(timeout=3)
 
 
 def create_app() -> FastAPI:
@@ -68,21 +128,53 @@ def create_app() -> FastAPI:
     app.mount("/static", StaticFiles(directory=str(_APP_DIR / "static")), name="static")
 
     from app.auth.router import router as auth_router
-    from app.routers import landing, dashboard, searches, leads, billing, admin, api
+    from app.routers import landing, dashboard, searches, leads, billing, admin, api, team, cms as cms_router
 
     app.include_router(auth_router)
     app.include_router(landing.router)
+    app.include_router(cms_router.router)
     app.include_router(dashboard.router)
     app.include_router(searches.router)
     app.include_router(leads.router)
     app.include_router(billing.router)
+    app.include_router(team.router)
     app.include_router(admin.router)
     app.include_router(api.router)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_exc(request: Request, exc: StarletteHTTPException):
+        headers = dict(exc.headers or {})
+        # Preserve explicit redirects (login, logout, role routing).
+        if exc.status_code in {302, 303, 307, 308} and "location" in {k.lower(): v for k, v in headers.items()}:
+            return Response(status_code=exc.status_code, headers=headers)
+        if request.url.path.startswith("/api/") or "application/json" in request.headers.get("accept", ""):
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=headers)
+
+        message = str(exc.detail)
+        titles = {400: "Check your input", 403: "Access denied", 404: "Not found"}
+        title = titles.get(exc.status_code, "Request failed")
+        if request.headers.get("hx-request"):
+            return hx_toast(message, "bad", title, status_code=exc.status_code, **headers)
+
+        return redirect_with_toast(_safe_redirect_target(request), message, "bad", title)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exc(request: Request, exc: RequestValidationError):
+        errors = exc.errors()
+        message = "; ".join(
+            str(e.get("msg", "Invalid value")) for e in errors[:3]
+        ) or "Invalid value"
+        if request.headers.get("hx-request"):
+            return hx_toast(message, "bad", "Check your input", status_code=422)
+        return redirect_with_toast(_safe_redirect_target(request), message, "bad", "Check your input")
 
     @app.exception_handler(Exception)
     async def global_exc(request: Request, exc: Exception):
         logging.exception("unhandled error: %s", exc)
-        return HTMLResponse("Internal Server Error", status_code=500)
+        message = "Something went wrong. Please try again."
+        if request.headers.get("hx-request"):
+            return hx_toast(message, "bad", "Server error", status_code=500)
+        return redirect_with_toast(_safe_redirect_target(request), message, "bad", "Server error")
 
     return app
 

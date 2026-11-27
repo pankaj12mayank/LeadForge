@@ -10,6 +10,7 @@ from app.db import get_db
 from app.models import Lead, Plan, Subscription
 from app.services.exporter import export_csv, export_xlsx
 from app.services.quota import get_credits
+from app.responses import redirect_with_toast
 
 router = APIRouter()
 
@@ -104,9 +105,8 @@ def bulk_status(
             {Lead.status: status}, synchronize_session=False
         )
         db.commit()
-    trigger_json = '{"toast":{"kind":"ok","title":"Status updated","msg":"Marked as ' + status + '"}}'
     target_url = request.headers.get("referer") or "/leads"
-    return RedirectResponse(url=target_url, status_code=303, headers={"HX-Trigger": trigger_json})
+    return redirect_with_toast(target_url, f"Marked as {status}.", "ok", "Status updated")
 
 
 @router.get("/leads/export")

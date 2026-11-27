@@ -28,18 +28,18 @@
 
       <!-- Plan Filter Dropdown -->
       <div class="lf-dropdown-wrapper" style="position:relative;">
-        <button class="lf-btn lf-ghost" onclick="lfToggleDropdown('admin-plan-dropdown', event)" aria-haspopup="listbox" style="display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:14px;min-height:44px;">
+        <button class="lf-btn lf-ghost lf-dropdown-toggle" onclick="lfToggleDropdown('admin-plan-dropdown', event)" aria-haspopup="listbox" aria-expanded="false" aria-controls="admin-plan-dropdown" style="display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:14px;min-height:44px;">
           <span>Plan: {{ plan_filter|title if plan_filter and plan_filter != 'all' else 'All' }}</span>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
         </button>
 
-        <div id="admin-plan-dropdown" class="lf-dropdown-menu lf-modal" role="listbox" style="display:none;position:absolute;right:0;top:calc(100% + 8px);z-index:30;min-width:180px;padding:6px;border:1px solid var(--line);border-radius:14px;background:var(--surf);box-shadow:var(--shadow-h);">
-          <a href="/admin/users?q={{ q }}&plan_filter=all" hx-get="/admin/users?q={{ q }}&plan_filter=all" hx-target="#users-table-container" hx-push-url="true" class="lf-row" role="option" style="display:flex;width:100%;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:999px;color:var(--fg);font-size:14px;font-weight:600;min-height:40px;box-sizing:border-box;text-decoration:none;">
+        <div id="admin-plan-dropdown" class="lf-dropdown-menu" role="listbox" aria-label="Filter by plan">
+          <a href="/admin/users?q={{ q }}&plan_filter=all" hx-get="/admin/users?q={{ q }}&plan_filter=all" hx-target="#users-table-container" hx-push-url="true" class="lf-row lf-dropdown-item" role="option" aria-selected="true" style="display:flex;width:100%;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:999px;color:var(--fg);font-size:14px;font-weight:600;min-height:40px;box-sizing:border-box;text-decoration:none;">
             <span>All Plans</span>
             {% if plan_filter == 'all' or not plan_filter %}<span style="color:var(--acc);font-size:12px;">✓</span>{% endif %}
           </a>
           {% for p in plans %}
-          <a href="/admin/users?q={{ q }}&plan_filter={{ p.name|lower }}" hx-get="/admin/users?q={{ q }}&plan_filter={{ p.name|lower }}" hx-target="#users-table-container" hx-push-url="true" class="lf-row" role="option" style="display:flex;width:100%;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:9px;color:var(--fg);font-size:14px;font-weight:600;min-height:40px;box-sizing:border-box;text-decoration:none;">
+          <a href="/admin/users?q={{ q }}&plan_filter={{ p.name|lower }}" hx-get="/admin/users?q={{ q }}&plan_filter={{ p.name|lower }}" hx-target="#users-table-container" hx-push-url="true" class="lf-row lf-dropdown-item" role="option" aria-selected="{{ 'true' if plan_filter == p.name|lower else 'false' }}" style="display:flex;width:100%;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:9px;color:var(--fg);font-size:14px;font-weight:600;min-height:40px;box-sizing:border-box;text-decoration:none;">
             <span>{{ p.name }}</span>
             {% if plan_filter == p.name|lower %}<span style="color:var(--acc);font-size:12px;">✓</span>{% endif %}
           </a>
@@ -86,7 +86,10 @@
             <!-- Email / Role -->
             <td style="padding:12px 10px;">
               <div style="font-weight:600;color:var(--fg);">{{ u.email }}</div>
-              <div style="font-size:12px;color:var(--mut);margin-top:2px;">{{ memberships[0].role|title if memberships else 'Member' }}</div>
+              <div style="font-size:12px;color:var(--mut);margin-top:2px;">
+                {{ (u.role.value|default(u.role)|replace('_',' '))|title if u.role else 'User' }}
+                &bull; {{ memberships[0].role|title if memberships else 'No workspace' }}
+              </div>
             </td>
 
             <!-- Plan -->
@@ -122,7 +125,7 @@
                 </button>
                 {% endif %}
 
-                <form method="post" action="/admin/users/{{ u.id }}/toggle" hx-post="/admin/users/{{ u.id }}/toggle" hx-target="#users-table-container" style="margin:0;">
+                <form method="post" action="/admin/users/{{ u.id }}/toggle" style="margin:0;">
                   <button type="submit" class="lf-btn lf-ghost" style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:transparent;color:{{ 'var(--bad)' if u.is_active else 'var(--ok)' }};font-weight:700;font-size:13px;min-height:44px;">
                     {{ 'Suspend' if u.is_active else 'Activate' }}
                   </button>
@@ -209,7 +212,7 @@
 
 <!-- GRANT CREDITS MODAL -->
 <div id="grant-credits-modal" class="lf-ov" style="display:none;position:fixed;inset:0;z-index:100;background:rgba(8,10,14,.65);backdrop-filter:blur(4px);align-items:center;justify-content:center;padding:20px;">
-  <div class="lf-modal" role="dialog" aria-modal="true" aria-labelledby="gc-modal-title" style="width:100%;max-width:440px;padding:28px;border-radius:22px;border:1px solid var(--line);background:var(--surf);box-shadow:var(--shadow-h);" onclick="event.stopPropagation()">
+  <div class="lf-modal-card" role="dialog" aria-modal="true" aria-labelledby="gc-modal-title" style="max-width:440px;" onclick="event.stopPropagation()">
     
     <div style="display:flex;justify-content:space-between;align-items:flex-start;">
       <div>
@@ -221,10 +224,7 @@
       </button>
     </div>
 
-    <form id="gc-form" method="post" action="/admin/orgs/0/credits"
-          hx-post="/admin/orgs/0/credits"
-          hx-target="#users-table-container"
-          hx-select="#users-table-container">
+    <form id="gc-form" method="post" action="/admin/orgs/0/credits">
       <div style="margin-top:20px;">
         <label for="gc-amount" style="font-size:13px;font-weight:700;color:var(--fg);">Credits to add</label>
         <input id="gc-amount" class="lf-in mono" type="number" name="amount" value="50" min="1" required
@@ -252,7 +252,7 @@
 
 <!-- CHANGE PLAN MODAL -->
 <div id="change-plan-modal" class="lf-ov" style="display:none;position:fixed;inset:0;z-index:100;background:rgba(8,10,14,.65);backdrop-filter:blur(4px);align-items:center;justify-content:center;padding:20px;">
-  <div class="lf-modal" role="dialog" aria-modal="true" aria-labelledby="cp-modal-title" style="width:100%;max-width:440px;padding:28px;border-radius:22px;border:1px solid var(--line);background:var(--surf);box-shadow:var(--shadow-h);" onclick="event.stopPropagation()">
+  <div class="lf-modal-card" role="dialog" aria-modal="true" aria-labelledby="cp-modal-title" style="max-width:440px;" onclick="event.stopPropagation()">
     
     <div style="display:flex;justify-content:space-between;align-items:flex-start;">
       <div>
@@ -264,10 +264,7 @@
       </button>
     </div>
 
-    <form id="cp-form" method="post" action="/admin/orgs/0/plan"
-          hx-post="/admin/orgs/0/plan"
-          hx-target="#users-table-container"
-          hx-select="#users-table-container">
+    <form id="cp-form" method="post" action="/admin/orgs/0/plan">
       <div style="margin-top:20px;">
         <label for="cp-plan-select" style="font-size:13px;font-weight:700;color:var(--fg);">Subscription plan</label>
         <select id="cp-plan-select" name="plan_code" class="lf-in" style="margin-top:6px;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;min-height:44px;">
@@ -296,8 +293,6 @@ function openGrantCreditsModal(orgId, orgName) {
   const form = document.getElementById('gc-form');
   const actionUrl = '/admin/orgs/' + orgId + '/credits';
   form.action = actionUrl;
-  form.setAttribute('hx-post', actionUrl);
-  htmx.process(form);
   lfOpenModal('grant-credits-modal');
 }
 
@@ -315,8 +310,6 @@ function openChangePlanModal(orgId, orgName, currentPlan) {
   const form = document.getElementById('cp-form');
   const actionUrl = '/admin/orgs/' + orgId + '/plan';
   form.action = actionUrl;
-  form.setAttribute('hx-post', actionUrl);
-  htmx.process(form);
   lfOpenModal('change-plan-modal');
 }
 </script>

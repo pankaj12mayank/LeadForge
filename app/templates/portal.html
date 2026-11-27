@@ -44,10 +44,12 @@
   <div>
     <h3 style="margin:0 0 16px;font-size:18px;font-weight:700;color:var(--fg);font-family:'Sora',sans-serif;">Available plans</h3>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px;">
-      {% set plan_list = plans if plans else [
-        {'code':'starter','name':'Starter','price_inr':0,'monthly_credits':50,'seats':1,'features':{'sources':['apollo','websearch']}},
-        {'code':'pro','name':'Pro','price_inr':0,'monthly_credits':300,'seats':5,'features':{'sources':['apollo','websearch','places'],'openers':True,'api':True}}
-      ] %}
+      {% set plan_list = plans or [] %}
+      {% if not plan_list %}
+      <div class="lf-card" style="padding:28px;border:1px solid var(--line);border-radius:18px;background:var(--surf);color:var(--mut);font-size:14px;">
+        No plans are configured yet. The system owner can add them in the admin panel.
+      </div>
+      {% endif %}
 
       {% for p in plan_list %}
       {% set is_current = (plan and plan.code == p.code) %}
@@ -68,19 +70,15 @@
             <span class="mono">{{ p.monthly_credits }}</span> credits / mo &bull; <span class="mono">{{ p.seats }}</span> seat{{ 's' if p.seats != 1 else '' }}
           </div>
 
+          {% set f = p.features or {} %}
           <ul style="margin:20px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;font-size:14px;color:var(--mut);">
-            {% if is_pro %}
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Apollo, Web &amp; Google Places sources</li>
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> AI personalized outreach openers</li>
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Full REST API access</li>
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Saved recurring searches</li>
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Up to {{ p.seats }} team seats</li>
-            {% else %}
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Apollo + Web search sources</li>
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Standard AI scoring &amp; dedupe</li>
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> CSV &amp; Excel downloads</li>
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> {{ p.seats }} team seat</li>
-            {% endif %}
+            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Multi-source lead discovery</li>
+            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Dedupe, enrichment &amp; fit scoring</li>
+            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> CSV &amp; Excel exports</li>
+            {% if f.openers %}<li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> AI outreach openers</li>{% endif %}
+            {% if f.api %}<li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> REST API access</li>{% endif %}
+            {% if f.saved_searches or is_pro %}<li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Saved recurring searches</li>{% endif %}
+            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Up to {{ p.seats }} team seat{{ 's' if p.seats != 1 else '' }}</li>
           </ul>
         </div>
 
@@ -90,12 +88,18 @@
             Active on this plan
           </button>
           {% else %}
+          {% if can_manage_billing|default(false) %}
           <form method="post" action="/billing/subscribe">
             <input type="hidden" name="plan_code" value="{{ p.code }}">
             <button type="submit" class="lf-btn" style="width:100%;padding:12px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
               Switch to {{ p.name }}
             </button>
           </form>
+          {% else %}
+          <div style="padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--mut);font-size:13px;text-align:center;">
+            Owner only
+          </div>
+          {% endif %}
           {% endif %}
         </div>
       </div>
