@@ -32,10 +32,11 @@ def pg_url():
 @pytest.fixture(scope="session", autouse=True)
 def schema(pg_url):
     from sqlalchemy import create_engine
-    from app.db import Base
+    from app.db import Base, ensure_schema_updates
 
     eng = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True, future=True)
     Base.metadata.create_all(bind=eng)
+    ensure_schema_updates(eng)
     yield
     Base.metadata.drop_all(bind=eng)
 

@@ -5,6 +5,7 @@ from app.services.provider_vault import (
 )
 from app.services.sources.apollo import ApolloSource
 from app.services.sources.base import Source
+from app.services.sources.custom import CustomRESTSource
 from app.services.sources.open_directories import GLEIFDirectorySource, OverpassDirectorySource
 from app.services.sources.places import PlacesSource
 from app.services.sources.public_directory import PublicDirectorySource, WikidataDirectorySource
@@ -65,5 +66,14 @@ def get_sources(features: dict, providers: dict[str, ProviderSnapshot] | None = 
             continue
         _, factory = _PUBLIC_SOURCE_FACTORIES[key]
         sources.append(factory(snapshot.base_url or _PUBLIC_DEFAULT_URLS[key]))
+
+    builtin_keys = {"apollo", "tavily", "serper", "google_places", "hunter", "skrapp", *PUBLIC_DIRECTORY_KEYS}
+    for key, snapshot in providers.items():
+        if key in builtin_keys:
+            continue
+        if snapshot.kind not in {"source", "custom", "directory", "lead"}:
+            continue
+        if snapshot.enabled and snapshot.configured and snapshot.base_url:
+            sources.append(CustomRESTSource(snapshot))
 
     return sources

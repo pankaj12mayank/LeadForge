@@ -1,58 +1,58 @@
 {% extends "layouts/app.html" %}
-{% set active_page = 'wallet' %}
+{% set active_page = 'billing' %}
 {% block title %}Secure Checkout — LeadForge{% endblock %}
 
 {% block content %}
-<div class="lf-view" style="display:flex;flex-direction:column;gap:20px;box-sizing:border-box;max-width:760px;">
+<div class="lf-view" style="display:flex;flex-direction:column;gap:20px;box-sizing:border-box;width:100%;">
 
-  <a href="/billing/wallet" class="lf-link" style="font-size:13px;">← Back to wallet</a>
+  <a href="/billing/portal" class="lf-link" style="font-size:13px;font-weight:700;color:var(--acc);">&larr; Back to Billing &amp; Plans</a>
 
   {% if not billing.configured %}
-  <div class="lf-card" style="padding:24px;border:1px solid var(--bad);border-radius:18px;background:var(--surf);color:var(--fg);">
+  <div class="lf-card lf-card-static" style="padding:24px;border:1px solid var(--bad);border-radius:18px;background:var(--surf);color:var(--fg);">
     <h2 style="margin:0 0 8px;font-size:20px;">Checkout is unavailable</h2>
     <p style="margin:0;color:var(--mut);font-size:14px;line-height:1.6;">
-      No payment gateway credentials are configured. The system owner must set up Razorpay or Stripe in Admin → Gateway Setup.
+      No payment gateway credentials are configured. The system owner must set up Razorpay or Stripe in Admin &rarr; Gateway Setup.
       No credits were charged and no order was created.
     </p>
   </div>
 
   {% elif payment.provider == 'stripe' %}
-  <div class="lf-card" style="padding:26px 28px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:16px;">
+  <div class="lf-card lf-card-static" style="padding:26px 28px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:16px;">
     <div>
-      <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);">Secure checkout</div>
-      <h2 style="margin:4px 0 0;font-size:24px;color:var(--fg);">{{ package.name }}</h2>
-      <div style="font-size:13px;color:var(--mut);margin-top:4px;">{{ package.credits }} credits will be added after Stripe confirms the payment.</div>
+      <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);">Secure plan checkout</div>
+      <h2 style="margin:4px 0 0;font-size:24px;color:var(--fg);">{{ selected_plan.name }} Plan</h2>
+      <div style="font-size:13px;color:var(--mut);margin-top:4px;">{{ selected_plan.monthly_credits }} monthly credits and {{ selected_plan.seats }} seat{{ '' if selected_plan.seats == 1 else 's' }} will activate after Stripe confirms the payment.</div>
     </div>
 
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--surf2);font-size:13px;">
-      <div><div style="color:var(--mut);font-size:11px;">Amount</div><strong style="color:var(--fg);">₹{{ '{:,}'.format(package.price_inr) }}</strong></div>
+      <div><div style="color:var(--mut);font-size:11px;">Amount</div><strong style="color:var(--fg);">&#8377;{{ '{:,}'.format(selected_plan.price_inr) }}</strong></div>
       <div><div style="color:var(--mut);font-size:11px;">Mode</div><strong style="color:var(--fg);">{{ mode }}</strong></div>
       <div><div style="color:var(--mut);font-size:11px;">Gateway</div><strong style="color:var(--fg);">Stripe</strong></div>
       <div style="grid-column:1/-1;"><div style="color:var(--mut);font-size:11px;">Session</div><strong class="mono" style="color:var(--fg);overflow-wrap:anywhere;">{{ payment.provider_order_id }}</strong></div>
     </div>
 
     {% if payment.checkout_url %}
-    <a id="lf-pay-button" href="{{ payment.checkout_url }}" class="lf-btn"
+    <a id="lf-pay-button" href="{{ payment.checkout_url }}" class="lf-btn lf-primary-btn"
        style="width:100%;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;min-height:46px;display:flex;align-items:center;justify-content:center;text-decoration:none;">
-      Continue to Stripe · Pay ₹{{ '{:,}'.format(package.price_inr) }}
+      Continue to Stripe &middot; Pay &#8377;{{ '{:,}'.format(selected_plan.price_inr) }}
     </a>
-    <div style="font-size:12px;color:var(--mut);text-align:center;">You will return here automatically after payment. Credits are granted only after Stripe verification.</div>
+    <div style="font-size:12px;color:var(--mut);text-align:center;">You will return here automatically after payment. Your plan and credits activate after Stripe verification.</div>
     <script>window.setTimeout(function(){window.location.replace({{ payment.checkout_url|tojson }});}, 600);</script>
     {% else %}
-    <div class="lf-ws-note" style="color:var(--bad);">Stripe did not return a checkout URL. No credits were charged.</div>
+    <div class="lf-ws-note" style="color:var(--bad);">Stripe did not return a checkout URL. No payment was charged.</div>
     {% endif %}
   </div>
 
   {% else %}
-  <div class="lf-card" style="padding:26px 28px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:16px;">
+  <div class="lf-card lf-card-static" style="padding:26px 28px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:16px;">
     <div>
-      <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);">Secure checkout</div>
-      <h2 style="margin:4px 0 0;font-size:24px;color:var(--fg);">{{ package.name }}</h2>
-      <div style="font-size:13px;color:var(--mut);margin-top:4px;">{{ package.credits }} credits will be added after payment verification.</div>
+      <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);">Secure plan checkout</div>
+      <h2 style="margin:4px 0 0;font-size:24px;color:var(--fg);">{{ selected_plan.name }} Plan</h2>
+      <div style="font-size:13px;color:var(--mut);margin-top:4px;">{{ selected_plan.monthly_credits }} monthly credits and {{ selected_plan.seats }} seat{{ '' if selected_plan.seats == 1 else 's' }} will activate after payment verification.</div>
     </div>
 
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--surf2);font-size:13px;">
-      <div><div style="color:var(--mut);font-size:11px;">Amount</div><strong style="color:var(--fg);">₹{{ '{:,}'.format(package.price_inr) }}</strong></div>
+      <div><div style="color:var(--mut);font-size:11px;">Amount</div><strong style="color:var(--fg);">&#8377;{{ '{:,}'.format(selected_plan.price_inr) }}</strong></div>
       <div><div style="color:var(--mut);font-size:11px;">Mode</div><strong style="color:var(--fg);">{{ mode }}</strong></div>
       <div><div style="color:var(--mut);font-size:11px;">Gateway</div><strong style="color:var(--fg);">{{ billing.provider_name }}</strong></div>
       <div style="grid-column:1/-1;"><div style="color:var(--mut);font-size:11px;">Order ID</div><strong class="mono" style="color:var(--fg);overflow-wrap:anywhere;">{{ payment.provider_order_id }}</strong></div>
@@ -62,8 +62,8 @@
       <input type="hidden" name="razorpay_order_id" value="{{ payment.provider_order_id }}">
       <input type="hidden" name="razorpay_payment_id" id="lf-razorpay-payment-id" value="">
       <input type="hidden" name="razorpay_signature" id="lf-razorpay-signature" value="">
-      <button type="button" id="lf-pay-button" class="lf-btn" style="width:100%;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;min-height:46px;">
-        Pay ₹{{ '{:,}'.format(package.price_inr) }}
+      <button type="button" id="lf-pay-button" class="lf-btn lf-primary-btn" style="width:100%;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;min-height:46px;">
+        Pay &#8377;{{ '{:,}'.format(selected_plan.price_inr) }}
       </button>
     </form>
 
@@ -78,10 +78,10 @@
       amount: {{ amount_paise|int }},
       currency: {{ (payment.currency or 'INR')|tojson }},
       name: 'LeadForge',
-      description: {{ package.name|tojson }},
+      description: {{ (selected_plan.name ~ ' Plan')|tojson }},
       order_id: {{ payment.provider_order_id|tojson }},
       prefill: { name: {{ (user.name or '')|tojson }}, email: {{ (user.email or '')|tojson }} },
-      notes: { package_code: {{ package.code|tojson }}, credits: String({{ package.credits|int }}) },
+      notes: { plan_code: {{ selected_plan.code|tojson }}, credits: String({{ selected_plan.monthly_credits|int }}) },
       theme: { color: '#C8431A' },
       handler: function (response) {
         document.getElementById('lf-razorpay-payment-id').value = response.razorpay_payment_id || '';
@@ -93,7 +93,7 @@
     checkout.on('payment.failed', function (response) {
       const box = document.getElementById('lf-checkout-error');
       box.style.display = 'block';
-      box.textContent = (response.error && response.error.description) || 'Payment failed. No credits were added.';
+      box.textContent = (response.error && response.error.description) || 'Payment failed. Your plan was not changed.';
     });
     checkout.open();
   });

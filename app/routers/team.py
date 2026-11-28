@@ -73,12 +73,14 @@ def team_page(
     )
     plan = db.get(Plan, sub.plan_id) if sub and sub.plan_id else None
     credits = get_credits(org_id, db)
+    org = db.get(Organization, org_id)
+    owner_user = db.get(User, org.owner_id) if org else None
     return _render(
         request,
         "team.html",
         active_page="team",
         page_title="Team",
-        page_sub="Workspace members and included seats",
+        page_sub="Workspace owner and team members" if not can_manage_billing(user, membership) else "Workspace members and included seats",
         members=rows,
         page=paged["page"],
         total_pages=paged["total_pages"],
@@ -94,6 +96,8 @@ def team_page(
         credits=credits,
         plan=plan,
         sub=sub,
+        org=org,
+        owner_user=owner_user,
         membership=membership,
         settings=settings,
         user=user,
@@ -142,6 +146,22 @@ def add_team_member(
 
     db.add(Membership(org_id=org_id, user_id=target.id, role=OrgRole.member))
     db.commit()
+    try:
+        from app.services.notifications import send_notification
+
+        org_row = db.get(Organization, org_id)
+        send_notification(
+            "team_invite",
+            clean_email,
+            {
+                "owner_name": user.name or user.email,
+                "workspace_name": org_row.name if org_row else "LeadForge workspace",
+                "member_email": clean_email,
+            },
+            db,
+        )
+    except Exception:
+        pass
     return redirect_with_toast("/team", f"{clean_email} can sign in on this URL.", "ok", "Team member added")
 
 

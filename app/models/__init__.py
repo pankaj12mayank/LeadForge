@@ -137,13 +137,16 @@ class PaymentStatus(str, enum.Enum):
 
 
 class Payment(Base):
-    """A Razorpay order/payment and the credits it purchased."""
+    """A Razorpay/Stripe order/payment for a workspace subscription plan."""
 
     __tablename__ = "payments"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
     package_id: Mapped[int | None] = mapped_column(
         ForeignKey("credit_packages.id", ondelete="SET NULL"), nullable=True
+    )
+    plan_id: Mapped[int | None] = mapped_column(
+        ForeignKey("plans.id", ondelete="SET NULL"), nullable=True, index=True
     )
     provider: Mapped[str] = mapped_column(String(32), default="razorpay")
     provider_order_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
@@ -162,6 +165,7 @@ class Payment(Base):
 
     org: Mapped[Organization] = relationship()
     package: Mapped[CreditPackage | None] = relationship()
+    plan: Mapped[Plan | None] = relationship()
 
 
 class CreditLedger(Base):

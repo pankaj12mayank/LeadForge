@@ -421,6 +421,26 @@ def provider_view(row: ProviderConfig) -> dict[str, Any]:
     plaintext = decrypt_secret(row.secret_ciphertext)
     secondary = decrypt_secret(row.secondary_secret_ciphertext)
     webhook = decrypt_secret(row.webhook_secret_ciphertext)
+    env_api_key, _, _, _, _, _ = _env_value(row.key)
+    is_public = bool(row.is_public or row.key in NO_KEY_PROVIDER_KEYS)
+    requires_key = provider_requires_key(row)
+    key_source = "public" if is_public else ("vault" if plaintext else ("env" if env_api_key else "none"))
+    is_configured = is_public or not requires_key or bool(plaintext or env_api_key)
+    last_status = row.last_test_status or ""
+
+    if not row.enabled:
+        status_state = "disabled"
+        status_label = "Disabled"
+    elif requires_key and not is_configured:
+        status_state = "needs_key"
+        status_label = "Needs API key"
+    elif last_status == "failed":
+        status_state = "failed"
+        status_label = "Test failed"
+    else:
+        status_state = "ready"
+        status_label = "Active & Ready"
+
     return {
         "id": row.id,
         "key": row.key,
@@ -429,21 +449,28 @@ def provider_view(row: ProviderConfig) -> dict[str, Any]:
         "category": row.category,
         "enabled": row.enabled,
         "is_custom": row.is_custom,
-        "is_public": row.is_public or row.key in NO_KEY_PROVIDER_KEYS,
-        "requires_key": provider_requires_key(row),
-        "requires_api_key": provider_requires_key(row),
+        "is_public": is_public,
+        "requires_key": requires_key,
+        "requires_api_key": requires_key,
+        "is_configured": is_configured,
+        "is_ready": bool(row.enabled and is_configured and status_state == "ready"),
+        "key_source": key_source,
+        "status_state": status_state,
+        "status_label": status_label,
         "is_default": bool(row.is_default),
         "base_url": row.base_url or "",
         "model": row.model or "",
         "env_key": row.env_key or "",
         "config_json": _safe_config(row),
-        "has_secret": bool(plaintext),
-        "secret_mask": mask_secret(plaintext),
+        "has_secret": bool(plaintext or env_api_key),
+        "has_db_secret": bool(plaintext),
+        "has_env_secret": bool(env_api_key),
+        "secret_mask": mask_secret(plaintext) if plaintext else ("Configured via .env" if env_api_key else "Not configured"),
         "has_api_secret": bool(secondary),
         "api_secret_mask": mask_secret(secondary),
         "has_webhook_secret": bool(webhook),
         "webhook_secret_mask": mask_secret(webhook),
-        "last_test_status": row.last_test_status or "",
+        "last_test_status": last_status,
         "last_test_message": row.last_test_message or "",
         "last_tested_at": row.last_tested_at.strftime("%b %d, %H:%M") if row.last_tested_at else "",
     }

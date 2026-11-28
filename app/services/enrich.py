@@ -18,7 +18,7 @@ def _norm_email(v: Any) -> str | None:
 
 
 async def _apollo_email(api_key: str, domain: str) -> str | None:
-    if not domain:
+    if not domain or not api_key:
         return None
     try:
         async with httpx.AsyncClient(timeout=15) as client:
@@ -36,7 +36,7 @@ async def _apollo_email(api_key: str, domain: str) -> str | None:
 
 
 async def _hunter_email(api_key: str, domain: str) -> str | None:
-    if not domain:
+    if not domain or not api_key:
         return None
     try:
         async with httpx.AsyncClient(timeout=15) as client:
@@ -56,9 +56,30 @@ async def _hunter_email(api_key: str, domain: str) -> str | None:
         return None
 
 
-async def _skrapp_email(api_key: str, domain: str) -> str | None:
-    # Skrapp has no public simple endpoint; keep as graceful stub.
-    return None
+async def _skrapp_email(api_key: str, domain: str, name: str | None = None) -> str | None:
+    """Query Skrapp email finder when both API key and domain are available."""
+    if not domain or not api_key:
+        return None
+    parts = (name or "").strip().split()
+    params: dict[str, str] = {"domain": domain}
+    if parts:
+        params["firstName"] = parts[0]
+        if len(parts) > 1:
+            params["lastName"] = " ".join(parts[1:])
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.get(
+                "https://api.skrapp.io/api/v2/find",
+                params=params,
+                headers={"X-Access-Key": api_key, "Accept": "application/json"},
+            )
+        if resp.status_code != 200:
+            return None
+        data = resp.json() or {}
+        return _norm_email(data.get("email") or (data.get("data") or {}).get("email"))
+    except Exception as exc:  # noqa: BLE001
+        log.debug("skrapp enrich failed: %s", exc)
+        return None
 
 
 async def enrich_lead(lead: RawLead, keys: dict[str, str | None]) -> RawLead:
@@ -80,7 +101,7 @@ async def enrich_lead(lead: RawLead, keys: dict[str, str | None]) -> RawLead:
         lead["email_status"] = "found"
         lead["enrichment_source"] = "hunter"
         return lead
-    email = await _skrapp_email(keys.get("skrapp") or "", domain or "")
+    email = await _skrapp_email(keys.get("skrapp") or "", domain or "", lead.get("name"))
     if email:
         lead["email"] = email
         lead["email_status"] = "found"

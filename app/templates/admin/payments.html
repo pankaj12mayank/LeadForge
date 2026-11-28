@@ -4,24 +4,24 @@
 {% block title %}Payments — LeadForge{% endblock %}
 
 {% block content %}
-<div class="lf-view lf-workspace lf-workspace-revenue" style="display:flex;flex-direction:column;gap:20px;">
+<div class="lf-view lf-workspace lf-workspace-revenue" style="display:flex;flex-direction:column;gap:20px;width:100%;">
 
   <div class="lf-ws-hero">
     <div>
       <div class="lf-section-label">REVENUE CONTROL ROOM</div>
-      <h2>Payments &amp; wallet top-ups</h2>
-      <p>Every captured payment is reported here with its credit grant and webhook trail. Gateway credentials are managed separately under Gateway Setup.</p>
+      <h2>Plan payments &amp; transactions</h2>
+      <p>Every plan payment transaction is reported here with its plan binding, credit grant, and webhook trail. Gateway credentials are managed under Gateway Setup.</p>
     </div>
     <div class="lf-ws-steps">
       <span class="lf-ws-step"><b>1</b>Captured</span>
       <span class="lf-ws-step"><b>2</b>Verified</span>
-      <span class="lf-ws-step"><b>3</b>Credited</span>
+      <span class="lf-ws-step"><b>3</b>Plan Activated</span>
       <span class="lf-ws-step"><b>4</b>Reported</span>
     </div>
   </div>
 
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;">
-    <div class="lf-ws-stat"><span>Total collected</span><strong>₹{{ '{:,}'.format(metrics.total_collected) }}</strong></div>
+    <div class="lf-ws-stat"><span>Total collected</span><strong>&#8377;{{ '{:,}'.format(metrics.total_collected) }}</strong></div>
     <div class="lf-ws-stat"><span>Succeeded</span><strong style="color:var(--ok);">{{ metrics.success_count }}</strong></div>
     <div class="lf-ws-stat"><span>Failed</span><strong style="color:var(--bad);">{{ metrics.failed_count }}</strong></div>
     <div class="lf-ws-stat"><span>Success rate</span><strong>{{ metrics.success_rate }}%</strong></div>
@@ -42,7 +42,7 @@
     <div style="display:flex;align-items:flex-end;gap:18px;min-height:110px;flex-wrap:wrap;">
       {% for m in metrics.by_month %}
       <div style="display:flex;flex-direction:column;align-items:center;gap:6px;min-width:56px;">
-        <span style="font-size:11px;color:var(--mut);">₹{{ '{:,}'.format(m.amount) }}</span>
+        <span style="font-size:11px;color:var(--mut);">&#8377;{{ '{:,}'.format(m.amount) }}</span>
         <div style="width:34px;height:{{ (m.amount / peak * 70)|round|int if peak else 2 }}px;min-height:3px;border-radius:6px;background:var(--ws);"></div>
         <span style="font-size:11px;color:var(--mut);">{{ m.label }} ({{ m.count }})</span>
       </div>
@@ -54,7 +54,6 @@
 
   <div style="display:flex;flex-wrap:wrap;gap:8px;" role="tablist" aria-label="Payment sections">
     <button type="button" class="lf-ws-pill lf-pay-tab" data-pay-tab="transactions" style="cursor:pointer;border-color:var(--ws);color:var(--ws);">Transactions</button>
-    <button type="button" class="lf-ws-pill lf-pay-tab" data-pay-tab="packages" style="cursor:pointer;">Credit packages</button>
     <button type="button" class="lf-ws-pill lf-pay-tab" data-pay-tab="webhooks" style="cursor:pointer;">Webhook events</button>
   </div>
 
@@ -81,56 +80,31 @@
     </div>
 
     <div class="lf-responsive-table">
-      <table class="lf-table" style="width:100%;border-collapse:collapse;font-size:13px;">
-        <thead><tr style="color:var(--mut);text-align:left;">
-          <th style="padding:12px 16px;">Payment</th><th>Gateway</th><th>Organization</th><th>Package</th><th>Amount</th><th>Credits</th><th>Status</th><th>Date</th><th></th>
+      <table class="lf-table" style="width:100%;min-width:780px;border-collapse:collapse;font-size:13px;">
+        <thead><tr style="color:var(--mut);text-align:left;background:var(--surf2);">
+          <th style="padding:12px 16px;">Payment</th><th>Gateway</th><th>Organization</th><th>Plan</th><th>Amount</th><th>Credits</th><th>Status</th><th>Date</th><th style="padding-right:16px;"></th>
         </tr></thead>
         <tbody>
           {% for p in payments %}
-          <tr style="border-top:1px solid var(--line);color:var(--fg);">
+          <tr class="lf-row" style="border-top:1px solid var(--line);color:var(--fg);">
             <td style="padding:12px 16px;" class="mono">{{ p.provider_payment_id or p.provider_order_id or p.id }}</td>
             <td>{{ p.provider|title }}</td>
-            <td>{{ p.org.name if p.org else '—' }}</td>
-            <td>{{ p.package.name if p.package else 'Subscription' }}</td>
-            <td>₹{{ '{:,}'.format(p.amount_inr) }}</td>
-            <td>{{ p.credits_granted }}/{{ p.credits }}</td>
+            <td style="font-weight:600;">{{ p.org.name if p.org else '—' }}</td>
+            <td>{{ p.plan.name if p.plan else 'Subscription' }}</td>
+            <td class="mono">&#8377;{{ '{:,}'.format(p.amount_inr) }}</td>
+            <td class="mono">{{ p.credits_granted }}/{{ p.credits }}</td>
             <td style="color:{{ 'var(--ok)' if p.status == 'captured' else ('var(--bad)' if p.status in ['failed','refunded'] else 'var(--mut)') }};font-weight:700;">{{ p.status }}</td>
-            <td>{{ p.created_at.strftime('%b %d, %Y') if p.created_at else '—' }}</td>
-            <td><a class="lf-link" href="/admin/payments/{{ p.id }}">Details</a></td>
+            <td class="mono">{{ p.created_at.strftime('%b %d, %Y') if p.created_at else '—' }}</td>
+            <td style="padding-right:16px;"><a class="lf-link" href="/admin/payments/{{ p.id }}" style="color:var(--acc);font-weight:700;">Details</a></td>
           </tr>
           {% else %}
-          <tr><td colspan="9" style="padding:20px 16px;color:var(--mut);">No payments match these filters.</td></tr>
+          <tr><td colspan="9" style="padding:28px 16px;text-align:center;color:var(--mut);">No payments match these filters.</td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
     <div style="padding:0 16px 16px;">
       {{ pagination(page, total_pages, base_url=base_url, range_text=range_text, per_page=per_page, params=filters) }}
-    </div>
-  </div>
-
-  <div data-pay-panel="packages" class="lf-card lf-card-static lf-ws-card" hidden>
-    <div class="lf-ws-section-title">
-      <h3>Credit packages</h3>
-      <span>Prices shown on the wallet top-up page.</span>
-    </div>
-    <div class="lf-ws-grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));">
-      {% for pack in packages %}
-      <div style="border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;">
-        <form method="post" action="/admin/payments/packages/{{ pack.id }}/edit" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0;">
-          <label class="lf-field" style="grid-column:1/-1;">Name <input class="lf-in" name="name" value="{{ pack.name }}" required></label>
-          <label class="lf-field" style="grid-column:1/-1;">Description <input class="lf-in" name="description" value="{{ pack.description }}"></label>
-          <label class="lf-field">Credits <input class="lf-in" type="number" min="0" name="credits" value="{{ pack.credits }}"></label>
-          <label class="lf-field">Price (₹) <input class="lf-in" type="number" min="0" name="price_inr" value="{{ pack.price_inr }}"></label>
-          <label class="lf-field">Order <input class="lf-in" type="number" name="sort_order" value="{{ pack.sort_order }}"></label>
-          <label class="lf-check" style="display:flex;align-items:center;gap:8px;"><input type="checkbox" name="is_active" value="on" {{ 'checked' if pack.is_active else '' }}> Active</label>
-          <button type="submit" class="lf-btn lf-ghost" style="grid-column:1/-1;">Save package</button>
-        </form>
-        <form method="post" action="/admin/payments/packages/{{ pack.id }}/toggle" style="margin:0;">
-          <button type="submit" class="lf-btn lf-ghost" style="width:100%;">{{ 'Disable' if pack.is_active else 'Enable' }} {{ pack.name }}</button>
-        </form>
-      </div>
-      {% endfor %}
     </div>
   </div>
 

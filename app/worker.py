@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import text
 
 from app.db import SessionLocal
-from app.models import Job, JobStatus, Lead, Organization, Plan, Search, Subscription
+from app.models import Job, JobStatus, Lead, Organization, Plan, Search, Subscription, User
 from app.services import enrich, merge, planner, quota, score, sources
 from app.services.provider_vault import resolve_provider_map
 
@@ -68,16 +68,38 @@ def _recover_stale(db) -> int:
     return result.rowcount or 0
 
 
+def _notify_job_status(db, job: Job, event_key: str, context: dict) -> None:
+    try:
+        from app.services.notifications import send_notification
+
+        search = db.get(Search, job.search_id) if job.search_id else None
+        recipient = None
+        if search and search.user_id:
+            recipient = db.get(User, search.user_id)
+        if not recipient:
+            org = db.get(Organization, job.org_id)
+            if org and org.owner_id:
+                recipient = db.get(User, org.owner_id)
+        if not recipient or not recipient.email:
+            return
+        payload = {"query": search.query if search else "Lead search", **context}
+        send_notification(event_key, recipient.email, payload, db)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("job %s %s notification failed: %s", job.id, event_key, exc)
+
+
 def _fail_job(db, job: Job, error: str) -> None:
     job.status = JobStatus.failed
     job.error = error[:2000]
     db.commit()
+    _notify_job_status(db, job, "job_failed", {"error": job.error or "Unknown error"})
 
 
 def _done_job(db, job: Job, summary: dict) -> None:
     job.status = JobStatus.done
     job.result_summary = summary
     db.commit()
+    _notify_job_status(db, job, "job_done", {"lead_count": int(summary.get("delivered") or 0)})
 
 
 async def _run_sources(org_id, features, plan, limit, providers=None):

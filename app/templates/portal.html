@@ -5,7 +5,7 @@
 {% block title %}Billing &amp; Plan — LeadForge{% endblock %}
 
 {% block content %}
-<div class="lf-view" style="display:flex;flex-direction:column;gap:24px;max-width:1040px;">
+<div class="lf-view" style="display:flex;flex-direction:column;gap:24px;width:100%;">
 
   {% set sub_status_val = (sub.status.value|default(sub.status)) if sub and sub.status else '' %}
 
@@ -26,28 +26,23 @@
         {% endif %}
       </div>
       <div style="margin-top:8px;font-size:14px;color:var(--mut);">
-        Current credit balance: <span class="mono" style="font-weight:700;color:var(--fg);">{{ credits }}</span> credits remaining
+        Workspace credit balance: <span class="mono" style="font-weight:700;color:var(--fg);">{{ credits }}</span> credits remaining
+        {% if billing and billing.configured %}
+        &bull; Gateway: <strong style="color:var(--fg);">{{ billing.provider_name }}</strong> ({{ billing.mode }})
+        {% endif %}
       </div>
-      {% if sub and sub.razorpay_subscription_id %}
-      <div class="mono" style="margin-top:6px;font-size:12px;color:var(--mut);">
-        Subscription ID: {{ sub.razorpay_subscription_id }} (Mode: {{ mode }})
-      </div>
-      {% endif %}
     </div>
 
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-      <a href="/billing/wallet" class="lf-btn lf-btn-secondary" style="padding:12px 18px;border-radius:12px;font-weight:700;font-size:14px;min-height:44px;text-decoration:none;">
-        Credit wallet &amp; top-ups
-      </a>
       <button type="button" onclick="lfOpenSearchModal()" class="lf-btn lf-primary-btn" style="padding:12px 22px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
         Use credits
       </button>
     </div>
   </div>
 
-  {% if not (can_manage_billing|default(false)) %}
-  <div class="lf-card lf-card-static" style="padding:16px 20px;border:1px solid var(--line);border-left:4px solid var(--acc2);border-radius:16px;background:var(--surf);font-size:13px;color:var(--mut);line-height:1.55;">
-    <strong style="color:var(--fg);">Owner-managed billing:</strong> You can view your organization's active plan and credit balance. Only the workspace owner can switch plans or purchase credit packs.
+  {% if not (billing and billing.configured) %}
+  <div class="lf-card lf-card-static" style="padding:16px 20px;border:1px solid var(--warn);border-radius:16px;background:var(--surf2);color:var(--fg);font-size:13px;line-height:1.6;">
+    <strong>Online payments are not configured yet.</strong> The system admin must add Razorpay or Stripe credentials in Admin &rarr; Gateway Setup before paid plan upgrades can be processed.
   </div>
   {% endif %}
 
@@ -63,7 +58,7 @@
       {% endif %}
 
       {% for p in plan_list %}
-      {% set is_current = (plan and plan.code == p.code) %}
+      {% set is_current = (plan and plan.code == p.code and sub_status_val == 'active') %}
       {% set is_pro = (p.code == 'pro') %}
       <div class="lf-card" style="padding:30px;border:1px solid {{ 'var(--acc)' if is_current else 'var(--line)' }};border-radius:24px;background:var(--surf);box-shadow:{{ 'var(--shadow-h)' if is_current else 'var(--shadow)' }};display:flex;flex-direction:column;justify-content:space-between;gap:24px;position:relative;">
         {% if is_current %}
@@ -100,23 +95,79 @@
           <button type="button" disabled class="lf-btn" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--mut);font-weight:700;font-size:14px;min-height:44px;cursor:default;">
             Active on this plan
           </button>
-          {% else %}
-          {% if can_manage_billing|default(false) %}
+          {% elif (p.price_inr or 0) <= 0 %}
           <form method="post" action="/billing/subscribe" style="margin:0;">
             <input type="hidden" name="plan_code" value="{{ p.code }}">
             <button type="submit" class="lf-btn lf-primary-btn" style="width:100%;padding:12px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
-              Switch to {{ p.name }}
+              Activate {{ p.name }}
+            </button>
+          </form>
+          {% elif billing and billing.configured %}
+          <form method="post" action="/billing/checkout" style="margin:0;display:flex;flex-direction:column;gap:8px;">
+            <input type="hidden" name="plan_id" value="{{ p.id }}">
+            {% if gateways and gateways|length > 1 %}
+            <select class="lf-in" name="gateway" aria-label="Payment gateway" style="min-height:40px;">
+              {% for gw in gateways %}
+              <option value="{{ gw.provider }}" {{ 'selected' if gw.provider == billing.provider else '' }}>Pay via {{ gw.provider_name }}</option>
+              {% endfor %}
+            </select>
+            {% else %}
+            <input type="hidden" name="gateway" value="{{ billing.provider }}">
+            {% endif %}
+            <button type="submit" class="lf-btn lf-primary-btn" style="width:100%;padding:12px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
+              Pay &#8377;{{ '{:,}'.format(p.price_inr) }} &amp; Activate {{ p.name }}
             </button>
           </form>
           {% else %}
-          <div style="padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--mut);font-size:13px;text-align:center;">
-            Owner only
-          </div>
-          {% endif %}
+          <button type="button" disabled class="lf-btn" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--mut);font-weight:700;font-size:13px;min-height:44px;">
+            Gateway setup required
+          </button>
           {% endif %}
         </div>
       </div>
       {% endfor %}
+    </div>
+  </div>
+
+  <!-- PLAN PAYMENT TRANSACTIONS -->
+  <div class="lf-card lf-card-static" style="padding:22px 24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+      <div>
+        <h3 style="margin:0;font-size:18px;color:var(--fg);">Payment transactions</h3>
+        <div style="font-size:12px;color:var(--mut);margin-top:2px;">Subscription plan payments processed for your organization</div>
+      </div>
+    </div>
+    <div class="lf-responsive-table">
+      <table style="width:100%;min-width:640px;border-collapse:collapse;font-size:13px;text-align:left;">
+        <thead>
+          <tr style="color:var(--mut);border-bottom:1px solid var(--line);background:var(--surf2);">
+            <th style="padding:11px 14px;">Date</th>
+            <th style="padding:11px 14px;">Transaction ID</th>
+            <th style="padding:11px 14px;">Plan</th>
+            <th style="padding:11px 14px;">Gateway</th>
+            <th style="padding:11px 14px;">Amount</th>
+            <th style="padding:11px 14px;">Credits</th>
+            <th style="padding:11px 14px;">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for pay in (payments or []) %}
+          <tr class="lf-row" style="border-top:1px solid var(--line);color:var(--fg);">
+            <td class="mono" style="padding:12px 14px;white-space:nowrap;">{{ pay.created_at.strftime('%b %d, %Y') if pay.created_at else '—' }}</td>
+            <td class="mono" style="padding:12px 14px;font-size:12px;overflow-wrap:anywhere;">{{ pay.provider_payment_id or pay.provider_order_id or pay.id }}</td>
+            <td style="padding:12px 14px;font-weight:700;">{{ pay.plan.name if pay.plan else 'Subscription' }}</td>
+            <td style="padding:12px 14px;">{{ pay.provider|title }}</td>
+            <td class="mono" style="padding:12px 14px;">&#8377;{{ '{:,}'.format(pay.amount_inr) }}</td>
+            <td class="mono" style="padding:12px 14px;">{{ pay.credits_granted }}/{{ pay.credits }}</td>
+            <td style="padding:12px 14px;font-weight:700;color:{{ 'var(--ok)' if pay.status == 'captured' else ('var(--bad)' if pay.status in ['failed','refunded'] else 'var(--mut)') }};">{{ pay.status }}</td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="7" style="padding:24px 14px;text-align:center;color:var(--mut);">No payment transactions yet.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
   </div>
 

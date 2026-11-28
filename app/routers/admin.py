@@ -13,7 +13,7 @@ from app.auth.deps import require_admin
 from app.config import settings
 from app.db import get_db
 from app.models import (
-    AuditLog, BlogPost, CreditLedger, CreditPackage, EmailTemplate, Job, JobStatus,
+    AuditLog, BlogPost, CreditLedger, EmailTemplate, Job, JobStatus,
     Membership, Organization, NotificationSetting, Payment, Plan, ProviderConfig,
     SiteSetting, Subscription, SubStatus, User, WebhookEvent,
 )
@@ -26,7 +26,7 @@ from app.services.notifications import (
     render_template, smtp_config, variables_for,
 )
 from app.services import payments as payments_service
-from app.services.provider_tests import fetch_models, test_provider
+from app.services.provider_tests import fetch_models, test_provider, validate_external_url
 from app.services.provider_vault import (
     AI_PROVIDER_KINDS, PAYMENT_PROVIDER_KINDS, _SECRET_CONFIG_KEYS,
     ensure_provider_defaults, is_ai_provider, is_email_provider, is_lead_provider,
@@ -754,6 +754,10 @@ def admin_new_provider(
     clean_key = re.sub(r"[^a-z0-9_-]", "-", key.strip().lower())
     if not clean_key or db.query(ProviderConfig).filter(ProviderConfig.key == clean_key).first():
         return redirect_with_toast("/admin/providers", "Use a unique key.", "warn", "Provider not added")
+    if base_url.strip():
+        ok, url_msg = validate_external_url(base_url, allow_http=False)
+        if not ok:
+            return redirect_with_toast("/admin/providers", url_msg, "warn", "Invalid endpoint URL")
     row = ProviderConfig(key=clean_key, is_custom=True, secret_ciphertext=None, config_json={})
     _apply_provider_form(row, key=clean_key, name=display_name, kind=kind, category=category,
                          base_url=base_url, model=model, api_key=api_key,
@@ -790,6 +794,10 @@ def admin_edit_provider(
     guard = _guard_provider_page(row, "/admin/providers")
     if guard:
         return guard
+    if base_url.strip():
+        ok, url_msg = validate_external_url(base_url, allow_http=False)
+        if not ok:
+            return redirect_with_toast("/admin/providers", url_msg, "warn", "Invalid endpoint URL")
     _apply_provider_form(row, key=row.key, name=display_name, kind=kind, category=category,
                          base_url=base_url, model=model, api_key=api_key,
                          config_json=config_json, enabled=enabled, is_public=is_public)
@@ -843,6 +851,31 @@ def admin_test_provider(
     _audit(db, user.id, "test_provider", row.key, {"result": "ok" if ok else "failed"})
     db.commit()
     return redirect_with_toast("/admin/providers", message, "ok" if ok else "warn", f"{row.display_name}: {'Connected' if ok else 'Failed'}")
+
+
+@router.post("/admin/providers/{pid}/toggle")
+def admin_toggle_provider(
+    request: Request,
+    pid: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(ProviderConfig, pid)
+    if not row:
+        return not_found(request)
+    guard = _guard_provider_page(row, "/admin/providers")
+    if guard:
+        return guard
+    row.enabled = not bool(row.enabled)
+    state_label = "enabled" if row.enabled else "disabled"
+    _audit(db, user.id, "toggle_provider", row.key, {"enabled": row.enabled})
+    db.commit()
+    return redirect_with_toast(
+        "/admin/providers",
+        f"{row.display_name} is now {state_label}.",
+        "ok" if row.enabled else "info",
+        f"Source {state_label}",
+    )
 
 
 @router.post("/admin/providers/{pid}/reveal")
@@ -1192,7 +1225,7 @@ def admin_reveal_payment_secret(
     return JSONResponse({"secret": decrypt_secret(column) or ""})
 
 
-# ── Payments & credit packages ────────────────────────────────────────────
+# ── Payments (plan transactions) ──────────────────────────────────────────
 
 @router.get("/admin/payments")
 def admin_payments(
@@ -1204,8 +1237,6 @@ def admin_payments(
     q: str | None = None,
     db: Session = Depends(get_db),
 ):
-    payments_service.ensure_credit_packages(db)
-    db.commit()
     status_filter = (status or "all").strip().lower()
     query = db.query(Payment).order_by(Payment.created_at.desc())
     if status_filter != "all":
@@ -1219,17 +1250,15 @@ def admin_payments(
         query = query.filter(or_(*conditions))
     paging = paginate(query, page, per_page)
     metrics = payments_service.payment_metrics(db)
-    packages = db.query(CreditPackage).order_by(CreditPackage.sort_order, CreditPackage.id).all()
     webhook_events = db.query(WebhookEvent).order_by(WebhookEvent.created_at.desc()).limit(10).all()
     return _render(
         request,
         "admin/payments.html",
         active_page="payments",
         page_title="Payments",
-        page_sub="Razorpay and Stripe collections, failures, webhook events and credit packages — 10 per page",
+        page_sub="Plan payment transactions, gateway statuses and webhook events — 10 per page",
         payments=paging["rows"],
         metrics=metrics,
-        packages=packages,
         webhook_events=webhook_events,
         page=paging["page"],
         total_pages=paging["total_pages"],
@@ -1266,57 +1295,13 @@ def admin_payment_detail(
         "admin/payment_detail.html",
         active_page="payments",
         page_title=f"Payment #{pid}",
-        page_sub="Order, credit grants and webhook processing details",
+        page_sub="Plan order, credit grants and webhook processing details",
         payment=payment,
         ledger=ledger,
         events=events,
         settings=settings,
         user=user,
     )
-
-
-@router.post("/admin/payments/packages/{pid}/edit")
-def admin_edit_credit_package(
-    request: Request,
-    pid: int,
-    name: str = Form(...),
-    description: str = Form(""),
-    credits: int = Form(0),
-    price_inr: int = Form(0),
-    sort_order: int = Form(0),
-    is_active: str = Form(""),
-    user=Depends(require_admin),
-    db: Session = Depends(get_db),
-):
-    package = db.get(CreditPackage, pid)
-    if not package:
-        return not_found(request)
-    package.name = name.strip() or package.name
-    package.description = description
-    package.credits = max(0, credits)
-    package.price_inr = max(0, price_inr)
-    package.sort_order = sort_order
-    package.is_active = _flag(is_active)
-    _audit(db, user.id, "edit_credit_package", str(pid), {"credits": package.credits, "price_inr": package.price_inr})
-    db.commit()
-    return redirect_with_toast("/admin/payments", package.name, "ok", "Credit package saved")
-
-
-@router.post("/admin/payments/packages/{pid}/toggle")
-def admin_toggle_credit_package(
-    request: Request,
-    pid: int,
-    user=Depends(require_admin),
-    db: Session = Depends(get_db),
-):
-    package = db.get(CreditPackage, pid)
-    if not package:
-        return not_found(request)
-    package.is_active = not package.is_active
-    _audit(db, user.id, "toggle_credit_package", str(pid), {"is_active": package.is_active})
-    db.commit()
-    state = "enabled" if package.is_active else "disabled"
-    return redirect_with_toast("/admin/payments", f"{package.name} is now {state}.", "ok", "Package updated")
 
 
 # ── Notifications ─────────────────────────────────────────────────────────

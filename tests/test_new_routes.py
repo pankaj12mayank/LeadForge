@@ -12,7 +12,7 @@ from app.auth.deps import (
 from app.db import get_db
 from app.main import app
 from app.models import (
-    CreditPackage, Membership, OrgRole, Organization, Payment, ProviderConfig, Role, User,
+    Membership, OrgRole, Organization, Payment, Plan, ProviderConfig, Role, User,
 )
 from app.services import payments as payment_service
 from app.services.crypto import encrypt_secret
@@ -109,13 +109,17 @@ def test_ai_engine_does_not_expose_second_provider_flow(client):
 
 def test_admin_provider_and_payment_pages_render(client):
     http, db, org = client
+    plan = db.query(Plan).order_by(Plan.id).first()
+    if not plan:
+        plan = Plan(code=f"pro_{uuid.uuid4().hex[:6]}", name="Pro", price_inr=2999, monthly_credits=300, seats=5, features={})
+        db.add(plan)
+        db.flush()
     payment = Payment(
-        org_id=org.id, provider="razorpay", provider_order_id=f"order_{uuid.uuid4().hex}",
-        status="captured", amount_inr=499, credits=25, credits_granted=25,
+        org_id=org.id, plan_id=plan.id, provider="razorpay", provider_order_id=f"order_{uuid.uuid4().hex}",
+        status="captured", amount_inr=2999, credits=300, credits_granted=300,
         idempotency_key=f"order:{uuid.uuid4().hex}",
     )
     db.add(payment)
-    payment_service.ensure_credit_packages(db)
     db.commit()
 
     for path in (
@@ -126,6 +130,9 @@ def test_admin_provider_and_payment_pages_render(client):
     ):
         response = http.get(path)
         assert response.status_code == 200, f"{path}: {response.text[:300]}"
+        if path == "/admin/payments":
+            assert "Credit packages" not in response.text
+            assert "Plan" in response.text
 
 
 def test_admin_source_and_editor_pages_render(client):
@@ -157,77 +164,81 @@ def test_admin_source_and_editor_pages_render(client):
     assert 'name="publish_action"' in editor.text
 
 
-def test_wallet_page_renders(client):
+def test_billing_portal_renders_without_wallet(client):
     http, db, org = client
-    payment_service.ensure_credit_packages(db)
-    db.commit()
-    response = http.get("/billing/wallet")
+    response = http.get("/billing/portal")
     assert response.status_code == 200
-    assert "Credit wallet" in response.text
+    assert "Active Plan" in response.text
+    assert "Credit wallet" not in response.text
 
 
 def test_checkout_page_renders(client, monkeypatch):
     http, db, org = client
-    payment_service.ensure_credit_packages(db)
     ensure_provider_defaults(db)
     razorpay = db.query(ProviderConfig).filter(ProviderConfig.key == "razorpay").first()
     razorpay.enabled = True
     razorpay.secret_ciphertext = encrypt_secret("rzp_test_render")
     razorpay.secondary_secret_ciphertext = encrypt_secret("rzp_secret_render")
+    plan = db.query(Plan).filter(Plan.price_inr > 0).order_by(Plan.id).first()
+    if not plan:
+        plan = Plan(code=f"pro_{uuid.uuid4().hex[:6]}", name="Pro", price_inr=2999, monthly_credits=300, seats=5, features={})
+        db.add(plan)
     db.commit()
-    package = db.query(CreditPackage).order_by(CreditPackage.id).first()
     payment = Payment(
         org_id=org.id,
-        package_id=package.id,
+        plan_id=plan.id,
         provider="razorpay",
         provider_order_id=f"order_{uuid.uuid4().hex}",
         status="created",
-        amount_inr=package.price_inr,
+        amount_inr=plan.price_inr,
         currency="INR",
-        credits=package.credits,
+        credits=plan.monthly_credits,
     )
     db.add(payment)
     db.commit()
     monkeypatch.setattr(
         payment_service,
         "create_order",
-        lambda session, org_id, pack, **kwargs: payment,
+        lambda session, org_id, pl, **kwargs: payment,
     )
-    response = http.post("/billing/checkout", data={"package_id": package.id})
+    response = http.post("/billing/checkout", data={"plan_id": plan.id})
     assert response.status_code == 200
-    assert "Secure checkout" in response.text
+    assert "Secure plan checkout" in response.text
 
 
 def test_stripe_checkout_uses_hosted_url(client, monkeypatch):
     http, db, org = client
-    payment_service.ensure_credit_packages(db)
     _configure_stripe(db)
-    package = db.query(CreditPackage).order_by(CreditPackage.id).first()
+    plan = db.query(Plan).filter(Plan.price_inr > 0).order_by(Plan.id).first()
+    if not plan:
+        plan = Plan(code=f"pro_{uuid.uuid4().hex[:6]}", name="Pro", price_inr=2999, monthly_credits=300, seats=5, features={})
+        db.add(plan)
+        db.commit()
     payment = Payment(
         org_id=org.id,
-        package_id=package.id,
+        plan_id=plan.id,
         provider="stripe",
         provider_order_id=f"cs_{uuid.uuid4().hex}",
         checkout_url="https://checkout.stripe.com/c/pay/cs_test_render",
         status="created",
-        amount_inr=package.price_inr,
+        amount_inr=plan.price_inr,
         currency="INR",
-        credits=package.credits,
+        credits=plan.monthly_credits,
     )
     db.add(payment)
     db.commit()
     monkeypatch.setattr(
         payment_service,
         "create_order",
-        lambda session, org_id, pack, **kwargs: payment,
+        lambda session, org_id, pl, **kwargs: payment,
     )
 
     response = http.post(
         "/billing/checkout",
-        data={"package_id": package.id, "gateway": "stripe"},
+        data={"plan_id": plan.id, "gateway": "stripe"},
     )
 
     assert response.status_code == 200
-    assert "Secure checkout" in response.text
+    assert "Secure plan checkout" in response.text
     assert "https://checkout.stripe.com/c/pay/cs_test_render" in response.text
     assert "checkout.razorpay.com" not in response.text

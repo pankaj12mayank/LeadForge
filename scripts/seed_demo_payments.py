@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.db import SessionLocal
-from app.models import CreditLedger, CreditPackage, Organization, Payment
+from app.models import CreditLedger, Organization, Payment, Plan
 
 DEMO_PREFIX = "demo-payment-"
 STATUSES = ("captured", "captured", "captured", "failed", "refunded", "created")
@@ -38,9 +38,9 @@ def clear(db) -> int:
 
 def seed(db, count: int) -> int:
     org = db.query(Organization).order_by(Organization.id).first()
-    packages = db.query(CreditPackage).order_by(CreditPackage.sort_order, CreditPackage.id).all()
-    if not org or not packages:
-        print("Need at least one organization and one credit package before seeding payments.")
+    plans = db.query(Plan).order_by(Plan.price_inr, Plan.id).all()
+    if not org or not plans:
+        print("Need at least one organization and one plan before seeding payments.")
         return 0
 
     created = 0
@@ -52,19 +52,18 @@ def seed(db, count: int) -> int:
 
         provider = "razorpay" if index % 2 == 0 else "stripe"
         status = STATUSES[index % len(STATUSES)]
-        package = packages[index % len(packages)]
-        reference = f"demo_{provider}_{index + 1:02d}_{uuid.uuid4().hex[:6]}"
+        plan = plans[index % len(plans)]
         db.add(Payment(
             org_id=org.id,
-            package_id=package.id,
+            plan_id=plan.id,
             provider=provider,
             provider_order_id=f"demo_order_{index + 1:02d}",
             provider_payment_id=f"demo_pay_{index + 1:02d}" if status == "captured" else None,
             checkout_url=f"https://checkout.{provider}.test/demo/{index + 1:02d}",
             status=status,
-            amount_inr=package.price_inr,
-            currency=package.currency or "INR",
-            credits=package.credits,
+            amount_inr=plan.price_inr,
+            currency="INR",
+            credits=plan.monthly_credits,
             credits_granted=0,
             idempotency_key=key,
             error="Demo transaction: no gateway was charged." if status == "failed" else None,

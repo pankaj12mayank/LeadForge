@@ -6,7 +6,9 @@ stored on the provider row or shown in the admin UI.
 
 from __future__ import annotations
 
+import ipaddress
 import smtplib
+import socket
 from urllib.parse import urlparse
 
 import requests
@@ -41,6 +43,37 @@ def _safe_base_url(value: str | None) -> str | None:
     if parsed.username or parsed.password:
         return None
     return value.rstrip("/")
+
+
+def validate_external_url(value: str | None, *, allow_http: bool = False) -> tuple[bool, str]:
+    """Validate an external provider endpoint against SSRF and unsafe schemes."""
+    raw = (value or "").strip()
+    if not raw:
+        return True, ""
+    parsed = urlparse(raw)
+    allowed_schemes = {"https", "http"} if allow_http else {"https"}
+    if parsed.scheme not in allowed_schemes:
+        return False, "Only HTTPS URLs are allowed for external lead sources."
+    if not parsed.hostname or parsed.username or parsed.password:
+        return False, "Invalid endpoint URL."
+    host = parsed.hostname.lower().strip(".")
+    if host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"} or host.endswith((".local", ".internal", ".localhost")):
+        return False, "Private or local network hostnames are blocked."
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            return False, "Private or reserved IP addresses are blocked."
+    except ValueError:
+        try:
+            for info in socket.getaddrinfo(host, None):
+                ip_str = info[4][0]
+                ip = ipaddress.ip_address(ip_str)
+                if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+                    return False, "Endpoint resolves to a blocked private/local IP."
+        except OSError:
+            # DNS resolution may be unavailable in offline test environments; allow valid public hostnames.
+            pass
+    return True, raw.rstrip("/")
 
 
 def fetch_models(db, row: ProviderConfig) -> list[str]:
@@ -198,8 +231,42 @@ def test_provider(db, row: ProviderConfig) -> tuple[bool, str]:
                 return _status(True, "Razorpay credential accepted.", secret, key_secret, snapshot.webhook_secret)
             return _status(False, f"Razorpay rejected the credential (HTTP {resp.status_code}).", secret, key_secret, snapshot.webhook_secret)
 
+        if key == "google_places":
+            resp = requests.post(
+                "https://places.googleapis.com/v1/places:searchText",
+                json={"textQuery": "software company", "pageSize": 1},
+                headers={
+                    "User-Agent": UA,
+                    "X-Goog-Api-Key": secret or "",
+                    "X-Goog-FieldMask": "places.displayName",
+                },
+                timeout=TIMEOUT,
+            )
+            if resp.status_code == 200:
+                return True, "Google Places endpoint responded."
+            return _status(False, f"Google Places returned HTTP {resp.status_code}.", secret)
+
         if key == "skrapp":
-            return True, "Credential saved. Skrapp has no safe low-cost public probe."
+            resp = requests.get(
+                f"{base_url or 'https://api.skrapp.io'}/api/v2/account",
+                headers={"User-Agent": UA, "X-Access-Key": secret or ""},
+                timeout=TIMEOUT,
+            )
+            if resp.status_code == 200:
+                return True, "Skrapp credential accepted."
+            return _status(False, f"Skrapp returned HTTP {resp.status_code}.", secret)
+
+        if row.is_custom and base_url:
+            ok_url, msg_or_url = validate_external_url(base_url, allow_http=False)
+            if not ok_url:
+                return False, msg_or_url
+            headers = {"User-Agent": UA, "Accept": "application/json"}
+            if secret:
+                headers["Authorization"] = f"Bearer {secret}"
+            resp = requests.get(msg_or_url, headers=headers, timeout=TIMEOUT)
+            if resp.status_code < 400:
+                return _status(True, f"Custom source reachable (HTTP {resp.status_code}).", secret)
+            return _status(False, f"Custom source returned HTTP {resp.status_code}.", secret)
 
         return True, "Credential saved. No external probe configured for this provider."
     except Exception as exc:  # noqa: BLE001

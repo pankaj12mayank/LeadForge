@@ -139,6 +139,21 @@ async def signup(request: Request, email: str = Form(...), password: str = Form(
             )
         )
         db.commit()
+        try:
+            from app.services.notifications import send_notification
+
+            send_notification(
+                "welcome_signup",
+                user.email,
+                {
+                    "name": user.name or user.email.split("@")[0],
+                    "workspace_name": org.name,
+                    "credits": settings.TRIAL_CREDITS,
+                },
+                db,
+            )
+        except Exception:
+            pass
         target = "/admin" if is_system_owner(user) else "/dashboard"
         resp = RedirectResponse(url=target, status_code=303)
         resp.set_cookie(

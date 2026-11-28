@@ -9,7 +9,7 @@ import uuid
 
 from app.config import settings
 from app.models import (
-    CreditLedger, CreditPackage, Organization, Payment, ProviderConfig, User, WebhookEvent,
+    CreditLedger, Organization, Payment, Plan, ProviderConfig, User, WebhookEvent,
 )
 from app.services import llm as llm_service
 from app.services import payments as payment_service
@@ -249,9 +249,11 @@ def test_dual_gateway_configs_are_independent(db):
 def test_stripe_checkout_creates_hosted_payment(db, monkeypatch):
     org = _org(db)
     _configure_stripe(db)
-    payment_service.ensure_credit_packages(db)
-    db.commit()
-    package = db.query(CreditPackage).order_by(CreditPackage.id).first()
+    plan = db.query(Plan).filter(Plan.price_inr > 0).order_by(Plan.id).first()
+    if not plan:
+        plan = Plan(code=f"pro_{uuid.uuid4().hex[:6]}", name="Pro", price_inr=2999, monthly_credits=300, seats=5, features={})
+        db.add(plan)
+        db.commit()
 
     class _Response:
         def raise_for_status(self):
@@ -265,9 +267,10 @@ def test_stripe_checkout_creates_hosted_payment(db, monkeypatch):
 
     monkeypatch.setattr(payment_service.httpx, "post", lambda *args, **kwargs: _Response())
 
-    payment = payment_service.create_order(db, org.id, package, provider_key="stripe")
+    payment = payment_service.create_order(db, org.id, plan, provider_key="stripe")
 
     assert payment.provider == "stripe"
+    assert payment.plan_id == plan.id
     assert payment.provider_order_id == "cs_test_create"
     assert payment.checkout_url == "https://checkout.stripe.com/c/pay/cs_test_create"
 

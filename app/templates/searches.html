@@ -5,10 +5,13 @@
 {% block title %}Searches &amp; Jobs — LeadForge{% endblock %}
 
 {% block content %}
-<div class="lf-view" style="display:flex;flex-direction:column;gap:24px;">
+{% set mem_role = (membership.role.value|default(membership.role)) if membership is defined and membership else '' %}
+{% set user_role = (user.role.value|default(user.role)) if user and user.role else '' %}
+{% set is_ws_owner = (mem_role == 'owner') or (not mem_role and user_role in ['tenant_owner', 'user']) %}
+<div class="lf-view" style="display:flex;flex-direction:column;gap:24px;width:100%;">
 
   <!-- TOP SEARCH FORM CARD -->
-  <div class="lf-card lf-card-static" style="padding:28px 32px;border:1px solid var(--line);border-radius:22px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;max-width:860px;">
+  <div class="lf-card lf-card-static" style="padding:28px 32px;border:1px solid var(--line);border-radius:22px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;width:100%;">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
       <div>
         <h2 style="margin:0;font-size:22px;font-weight:700;color:var(--fg);font-family:'Sora',sans-serif;">Find new leads</h2>
@@ -45,7 +48,11 @@
       </div>
 
       <div id="page-credit-warning" style="display:{{ 'block' if (credits|default(0)) < 10 else 'none' }};padding:12px 16px;border-radius:12px;background:var(--surf2);border:1px solid var(--warn);font-size:13px;color:var(--fg);">
-        Your workspace has <strong class="mono">{{ credits }}</strong> credit{{ '' if credits == 1 else 's' }} available. Lower the target count or <a href="/billing/wallet" class="lf-link" style="color:var(--acc);font-weight:700;">top up your wallet &rarr;</a>
+        {% if is_ws_owner %}
+          Your workspace has <strong class="mono">{{ credits }}</strong> credit{{ '' if credits == 1 else 's' }} available. Lower the target count or <a href="/billing/portal" class="lf-link" style="color:var(--acc);font-weight:700;">upgrade your plan &rarr;</a>
+        {% else %}
+          Your workspace has <strong class="mono">{{ credits }}</strong> credit{{ '' if credits == 1 else 's' }} available. Lower the target count or contact your workspace owner.
+        {% endif %}
       </div>
 
       <div style="display:flex;justify-content:flex-end;margin-top:4px;">

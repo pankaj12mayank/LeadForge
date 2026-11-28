@@ -35,38 +35,122 @@ THEME_PALETTES: dict[str, dict[str, str]] = {
 }
 
 DEFAULT_EVENTS: dict[str, dict[str, Any]] = {
-    "password_reset": {"label": "Password reset", "description": "Sent when a user requests a password reset link."},
-    "job_done": {"label": "Search completed", "description": "Sent when a lead sourcing job finishes."},
-    "job_failed": {"label": "Search failed", "description": "Sent when a sourcing job exhausts its retries."},
-    "payment_receipt": {"label": "Payment receipt", "description": "Sent after a successful subscription charge."},
+    "welcome_signup": {
+        "label": "Welcome signup",
+        "description": "Sent immediately when a new workspace owner signs up.",
+    },
+    "password_reset": {
+        "label": "Password reset",
+        "description": "Sent when a user requests a password reset link.",
+    },
+    "team_invite": {
+        "label": "Team member invited",
+        "description": "Sent when a workspace owner adds a new team member.",
+    },
+    "job_done": {
+        "label": "Search completed",
+        "description": "Sent when a lead sourcing job finishes.",
+    },
+    "job_failed": {
+        "label": "Search failed",
+        "description": "Sent when a sourcing job exhausts its retries.",
+    },
+    "subscription_activated": {
+        "label": "Subscription activated",
+        "description": "Sent when a workspace activates or switches to a plan.",
+    },
+    "payment_receipt": {
+        "label": "Payment receipt",
+        "description": "Sent after a successful plan payment.",
+    },
+    "payment_failed": {
+        "label": "Payment failed",
+        "description": "Sent when a subscription payment attempt fails.",
+    },
 }
 
 
-def _html(accent: str, bg: str, fg: str, title: str, body: str) -> str:
+def _html(accent: str, bg: str, fg: str, title: str, body: str, badge: str = "LEADFORGE") -> str:
     return f"""<!doctype html>
-<html><body style="margin:0;padding:24px;background:{bg};font-family:Segoe UI,Arial,sans-serif;color:{fg};">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:620px;margin:0 auto;background:{bg};">
-    <tr><td style="padding:24px 28px;border-bottom:4px solid {accent};">
-      <div style="font-size:22px;font-weight:800;">{title}</div>
+<html><body style="margin:0;padding:28px 16px;background:{bg};font-family:Segoe UI,Arial,sans-serif;color:{fg};">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:620px;margin:0 auto;background:{bg};border:1px solid {{{{ theme_border }}}};border-radius:14px;overflow:hidden;">
+    <tr><td style="padding:22px 28px;border-bottom:3px solid {accent};">
+      <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:{accent};margin-bottom:6px;">{badge}</div>
+      <div style="font-size:22px;font-weight:800;line-height:1.25;">{title}</div>
     </td></tr>
     <tr><td style="padding:24px 28px;font-size:15px;line-height:1.65;">{body}</td></tr>
-    <tr><td style="padding:18px 28px;font-size:12px;color:{{ theme_muted }};border-top:1px solid {{ theme_border }};">
-      Powered by <strong style="color:{accent};">SSP</strong>
+    <tr><td style="padding:16px 28px;font-size:12px;color:{{{{ theme_muted }}}};border-top:1px solid {{{{ theme_border }}}};">
+      Powered by <strong style="color:{accent};">SSP</strong> &bull; Need help? Reply to {{{{ support_email }}}}
     </td></tr>
   </table>
 </body></html>"""
 
 
+def _cta(url: str, label: str, accent: str = "#C8431A") -> str:
+    return (
+        f'<p style="margin:24px 0;">'
+        f'<a href="{url}" style="display:inline-block;padding:12px 22px;border-radius:10px;'
+        f'background:{accent};color:#ffffff;font-weight:700;text-decoration:none;">{label}</a>'
+        f"</p>"
+    )
+
+
 DEFAULT_TEMPLATES: dict[str, dict[str, str]] = {
+    "welcome_signup": {
+        "name": "Welcome signup",
+        "subject": "Welcome to {{ app_name }} — your workspace is ready",
+        "text_body": (
+            "Hi {{ name }},\n\n"
+            "Welcome to {{ app_name }}! Your workspace \"{{ workspace_name }}\" is active with {{ credits }} starter credits.\n\n"
+            "Start sourcing leads: {{ app_url }}/dashboard\n\n"
+            "Powered by SSP"
+        ),
+        "html_body": _html(
+            "#C8431A",
+            "{{ theme_bg }}",
+            "{{ theme_fg }}",
+            "Welcome to {{ app_name }}",
+            '<p>Hi <strong>{{ name }}</strong>,</p>'
+            '<p>Your workspace <strong>{{ workspace_name }}</strong> is ready with <strong>{{ credits }}</strong> starter credits so you can test natural-language lead discovery right away.</p>'
+            + _cta("{{ app_url }}/dashboard", "Open workspace")
+            + '<p style="font-size:13px;color:{{ theme_muted }};">Tip: describe your ideal customer in plain English and let the sourcing waterfall verify contact emails automatically.</p>',
+            badge="WORKSPACE READY",
+        ),
+        "theme": "light",
+    },
     "password_reset": {
         "name": "Password reset",
         "subject": "Reset your {{ app_name }} password",
         "text_body": "Reset your {{ app_name }} password:\n{{ reset_url }}\n\nThis link expires in {{ expires_minutes }} minutes.\n\nPowered by SSP",
         "html_body": _html(
-            "#7C5CFC", "{{ theme_bg }}", "{{ theme_fg }}", "Reset your password",
+            "#C8431A",
+            "{{ theme_bg }}",
+            "{{ theme_fg }}",
+            "Reset your password",
             '<p>We received a request to reset your {{ app_name }} password.</p>'
-            '<p style="margin:24px 0;"><a href="{{ reset_url }}" style="display:inline-block;padding:12px 20px;border-radius:10px;background:#7C5CFC;color:#fff;font-weight:700;text-decoration:none;">Reset password</a></p>'
-            '<p>This link expires in {{ expires_minutes }} minutes. If you did not request it, you can ignore this email.</p>',
+            + _cta("{{ reset_url }}", "Reset password")
+            + '<p style="font-size:13px;color:{{ theme_muted }};">This link expires in {{ expires_minutes }} minutes. If you did not request it, you can safely ignore this email.</p>',
+            badge="ACCOUNT SECURITY",
+        ),
+        "theme": "light",
+    },
+    "team_invite": {
+        "name": "Team member invited",
+        "subject": "You're added to {{ workspace_name }} on {{ app_name }}",
+        "text_body": (
+            "{{ owner_name }} added {{ member_email }} to the \"{{ workspace_name }}\" workspace on {{ app_name }}.\n\n"
+            "Sign in at {{ app_url }}/login to collaborate on searches and lead lists.\n\n"
+            "Powered by SSP"
+        ),
+        "html_body": _html(
+            "#C8431A",
+            "{{ theme_bg }}",
+            "{{ theme_fg }}",
+            "You're invited to {{ workspace_name }}",
+            '<p><strong>{{ owner_name }}</strong> added <strong>{{ member_email }}</strong> as a member of <strong>{{ workspace_name }}</strong> on {{ app_name }}.</p>'
+            '<p>You now have workspace access to run lead searches, review scored prospects, and collaborate with your team.</p>'
+            + _cta("{{ app_url }}/login", "Sign in to workspace"),
+            badge="TEAM ACCESS",
         ),
         "theme": "light",
     },
@@ -75,9 +159,13 @@ DEFAULT_TEMPLATES: dict[str, dict[str, str]] = {
         "subject": "Your {{ app_name }} lead list is ready",
         "text_body": "Your search for \"{{ query }}\" finished with {{ lead_count }} leads.\n\nOpen {{ app_url }} to review and export them.\n\nPowered by SSP",
         "html_body": _html(
-            "#7C5CFC", "{{ theme_bg }}", "{{ theme_fg }}", "Your lead list is ready",
-            '<p>Your search for <strong>{{ query }}</strong> finished with <strong>{{ lead_count }}</strong> leads.</p>'
-            '<p><a href="{{ app_url }}" style="color:#7C5CFC;font-weight:700;">Open LeadForge</a> to review and export them.</p>',
+            "#C8431A",
+            "{{ theme_bg }}",
+            "{{ theme_fg }}",
+            "Your lead list is ready",
+            '<p>Your search for <strong>{{ query }}</strong> finished with <strong>{{ lead_count }}</strong> leads ready for review.</p>'
+            + _cta("{{ app_url }}/dashboard", "Review & export leads"),
+            badge="SEARCH COMPLETE",
         ),
         "theme": "light",
     },
@@ -86,19 +174,74 @@ DEFAULT_TEMPLATES: dict[str, dict[str, str]] = {
         "subject": "Your {{ app_name }} search could not finish",
         "text_body": "We could not complete your search for \"{{ query }}\".\n\nReason: {{ error }}\n\nNo credits were charged for undelivered leads.\n\nPowered by SSP",
         "html_body": _html(
-            "#EF4444", "{{ theme_bg }}", "{{ theme_fg }}", "Search could not finish",
+            "#B42318",
+            "{{ theme_bg }}",
+            "{{ theme_fg }}",
+            "Search could not finish",
             '<p>We could not complete your search for <strong>{{ query }}</strong>.</p>'
-            '<p>Reason: {{ error }}</p><p>No credits were charged for undelivered leads.</p>',
+            '<p style="padding:10px 12px;border:1px solid {{ theme_border }};border-radius:8px;font-size:13px;"><strong>Reason:</strong> {{ error }}</p>'
+            '<p>No credits were charged for undelivered leads — your reserved quota has been refunded automatically.</p>'
+            + _cta("{{ app_url }}/dashboard", "Retry search", "#B42318"),
+            badge="SEARCH ALERT",
+        ),
+        "theme": "light",
+    },
+    "subscription_activated": {
+        "name": "Subscription activated",
+        "subject": "Your {{ plan_name }} plan is active — {{ app_name }}",
+        "text_body": (
+            "Your workspace \"{{ workspace_name }}\" is now on the {{ plan_name }} plan ({{ credits }} credits/period).\n\n"
+            "Manage billing at {{ app_url }}/billing\n\n"
+            "Powered by SSP"
+        ),
+        "html_body": _html(
+            "#157347",
+            "{{ theme_bg }}",
+            "{{ theme_fg }}",
+            "{{ plan_name }} plan activated",
+            '<p>Your workspace <strong>{{ workspace_name }}</strong> is now active on the <strong>{{ plan_name }}</strong> plan with <strong>{{ credits }}</strong> credits included.</p>'
+            + _cta("{{ app_url }}/billing", "View subscription", "#157347"),
+            badge="PLAN ACTIVE",
         ),
         "theme": "light",
     },
     "payment_receipt": {
         "name": "Payment receipt",
         "subject": "Payment received — {{ app_name }}",
-        "text_body": "We received your payment of {{ amount }} for the {{ plan_name }} plan.\n\nThank you.\n\nPowered by SSP",
+        "text_body": (
+            "We received your payment of {{ amount }} for the {{ plan_name }} plan ({{ credits }} credits) via {{ gateway }}.\n"
+            "Reference: #{{ payment_id }}\n\n"
+            "Thank you.\n\nPowered by SSP"
+        ),
         "html_body": _html(
-            "#10B981", "{{ theme_bg }}", "{{ theme_fg }}", "Payment received",
-            '<p>We received your payment of <strong>{{ amount }}</strong> for the <strong>{{ plan_name }}</strong> plan.</p><p>Thank you for choosing {{ app_name }}.</p>',
+            "#157347",
+            "{{ theme_bg }}",
+            "{{ theme_fg }}",
+            "Payment received",
+            '<p>We received your payment of <strong>{{ amount }}</strong> for the <strong>{{ plan_name }}</strong> plan (<strong>{{ credits }}</strong> credits added).</p>'
+            '<p style="font-size:13px;color:{{ theme_muted }};">Gateway: <strong>{{ gateway }}</strong> &bull; Reference: <strong>#{{ payment_id }}</strong></p>'
+            + _cta("{{ app_url }}/billing", "View billing history", "#157347"),
+            badge="PAYMENT RECEIPT",
+        ),
+        "theme": "light",
+    },
+    "payment_failed": {
+        "name": "Payment failed",
+        "subject": "Payment could not be completed — {{ app_name }}",
+        "text_body": (
+            "Your payment of {{ amount }} for the {{ plan_name }} plan via {{ gateway }} could not be completed.\n"
+            "Reason: {{ reason }}\n\n"
+            "Please retry from {{ app_url }}/billing.\n\nPowered by SSP"
+        ),
+        "html_body": _html(
+            "#B42318",
+            "{{ theme_bg }}",
+            "{{ theme_fg }}",
+            "Payment could not be completed",
+            '<p>Your payment of <strong>{{ amount }}</strong> for the <strong>{{ plan_name }}</strong> plan via <strong>{{ gateway }}</strong> did not go through.</p>'
+            '<p style="padding:10px 12px;border:1px solid {{ theme_border }};border-radius:8px;font-size:13px;"><strong>Reason:</strong> {{ reason }}</p>'
+            + _cta("{{ app_url }}/billing", "Retry payment", "#B42318"),
+            badge="BILLING ALERT",
         ),
         "theme": "light",
     },
@@ -110,6 +253,18 @@ _LEGACY_THEME_COLORS = {
     "#EEF1F5": "{{ theme_fg }}",
     "#8B949E": "{{ theme_muted }}",
     "#30363D": "{{ theme_border }}",
+    "#7C5CFC": "#C8431A",
+}
+
+_TEMPLATE_VARIABLE_DOCS: dict[str, dict[str, str]] = {
+    "welcome_signup": {"name": "Owner name", "workspace_name": "Workspace name", "credits": "Starter credits"},
+    "password_reset": {"reset_url": "Reset link URL", "expires_minutes": "Expiry minutes"},
+    "team_invite": {"owner_name": "Inviting owner", "workspace_name": "Workspace name", "member_email": "Member email"},
+    "job_done": {"query": "Search query", "lead_count": "Leads delivered", "app_url": "Workspace URL"},
+    "job_failed": {"query": "Search query", "error": "Failure reason"},
+    "subscription_activated": {"workspace_name": "Workspace name", "plan_name": "Plan name", "credits": "Plan credits"},
+    "payment_receipt": {"amount": "Formatted amount", "plan_name": "Plan name", "credits": "Credits added", "gateway": "Payment gateway", "payment_id": "Payment ID"},
+    "payment_failed": {"amount": "Formatted amount", "plan_name": "Plan name", "gateway": "Payment gateway", "reason": "Failure reason"},
 }
 
 
@@ -130,10 +285,13 @@ def ensure_notification_defaults(db: Session) -> None:
             db.add(NotificationSetting(key=key, enabled=True, value=dict(data)))
     for key, data in DEFAULT_TEMPLATES.items():
         row = db.query(EmailTemplate).filter(EmailTemplate.key == key).first()
+        var_docs = _TEMPLATE_VARIABLE_DOCS.get(key, {})
         if not row:
-            db.add(EmailTemplate(key=key, is_active=True, variables_json={}, **data))
+            db.add(EmailTemplate(key=key, is_active=True, variables_json=var_docs, **data))
         else:
             _normalize_theme_tokens(row)
+            if not row.variables_json and var_docs:
+                row.variables_json = var_docs
     db.flush()
 
 
@@ -174,10 +332,14 @@ def render_template(template: EmailTemplate, context: dict[str, Any]) -> tuple[s
 
 def variables_for(key: str, context: dict[str, Any]) -> dict[str, Any]:
     defaults: dict[str, dict[str, Any]] = {
+        "welcome_signup": {"name": "Alex", "workspace_name": "Acme Corp", "credits": 15},
         "password_reset": {"reset_url": "#", "expires_minutes": 60},
+        "team_invite": {"owner_name": "Alex", "workspace_name": "Acme Corp", "member_email": "teammate@acme.com"},
         "job_done": {"query": "your search", "lead_count": 0, "app_url": settings.BASE_URL},
         "job_failed": {"query": "your search", "error": "Unknown error"},
-        "payment_receipt": {"amount": "₹0", "plan_name": "Starter"},
+        "subscription_activated": {"workspace_name": "Acme Corp", "plan_name": "Growth", "credits": 250},
+        "payment_receipt": {"amount": "₹1,499", "plan_name": "Growth", "credits": 250, "gateway": "Razorpay", "payment_id": "1042"},
+        "payment_failed": {"amount": "₹1,499", "plan_name": "Growth", "gateway": "Stripe", "reason": "Card declined"},
     }
     return {**defaults.get(key, {}), **context}
 
@@ -204,6 +366,7 @@ def send_notification(
     own_db = db is None
     session = db or SessionLocal()
     try:
+        ensure_notification_defaults(session)
         setting = session.get(NotificationSetting, event_key)
         if setting and not setting.enabled:
             return

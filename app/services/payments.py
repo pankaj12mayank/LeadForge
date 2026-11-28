@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import (
-    CreditLedger, CreditPackage, Organization, Payment, Subscription, User, WebhookEvent,
+    CreditLedger, Organization, Payment, Plan, Subscription, SubStatus, User, WebhookEvent,
 )
 from app.services import wallet
 from app.services.notifications import send_notification
@@ -36,30 +36,6 @@ SUCCESS_STATUSES = frozenset({"captured", "charged"})
 FAILED_STATUSES = frozenset({"failed", "refunded"})
 DEFAULT_RAZORPAY_BASE_URL = "https://api.razorpay.com/v1"
 DEFAULT_STRIPE_BASE_URL = "https://api.stripe.com/v1"
-
-DEFAULT_CREDIT_PACKAGES = (
-    ("starter_pack", "Starter Pack", "Top up for a small sourcing run.", 25, 499, 10),
-    ("growth_pack", "Growth Pack", "Best value for recurring prospecting.", 100, 1499, 20),
-    ("scale_pack", "Scale Pack", "For high-volume lead sourcing.", 300, 3999, 30),
-)
-
-
-def ensure_credit_packages(db: Session) -> None:
-    """Seed sensible default credit packs without overwriting admin edits."""
-    for code, name, description, credits, price, sort_order in DEFAULT_CREDIT_PACKAGES:
-        if db.query(CreditPackage).filter(CreditPackage.code == code).first():
-            continue
-        db.add(CreditPackage(
-            code=code,
-            name=name,
-            description=description,
-            credits=credits,
-            price_inr=price,
-            currency="INR",
-            is_active=True,
-            sort_order=sort_order,
-        ))
-    db.flush()
 
 
 class PaymentError(RuntimeError):
@@ -205,24 +181,24 @@ def verify_stripe_webhook_signature(
 def create_order(
     db: Session,
     org_id: int,
-    package: CreditPackage,
+    plan: Plan,
     *,
     receipt: str | None = None,
     provider_key: str | None = None,
 ) -> Payment:
-    """Create a hosted checkout session and its local Payment record."""
+    """Create a hosted checkout session for a subscription plan and its local Payment record."""
     config = require_billing_config(db, provider_key=provider_key)
     if config.provider == "stripe":
-        return _create_stripe_checkout(db, org_id, package, config, receipt=receipt)
-    amount_paise = int(package.price_inr) * 100
+        return _create_stripe_checkout(db, org_id, plan, config, receipt=receipt)
+    amount_paise = int(plan.price_inr) * 100
     payload: dict[str, Any] = {
         "amount": amount_paise,
-        "currency": package.currency or "INR",
-        "receipt": receipt or f"lf_{org_id}_{package.code}_{uuid.uuid4().hex[:10]}",
+        "currency": "INR",
+        "receipt": receipt or f"lf_{org_id}_{plan.code}_{uuid.uuid4().hex[:10]}",
         "notes": {
             "org_id": str(org_id),
-            "package_code": package.code,
-            "credits": str(package.credits),
+            "plan_code": plan.code,
+            "credits": str(plan.monthly_credits),
         },
     }
     try:
@@ -246,13 +222,13 @@ def create_order(
 
     payment = Payment(
         org_id=org_id,
-        package_id=package.id,
+        plan_id=plan.id,
         provider="razorpay",
         provider_order_id=order_id,
         status="created",
-        amount_inr=int(package.price_inr),
-        currency=package.currency or "INR",
-        credits=int(package.credits),
+        amount_inr=int(plan.price_inr),
+        currency="INR",
+        credits=int(plan.monthly_credits),
         idempotency_key=f"order:{order_id}",
     )
     db.add(payment)
@@ -268,27 +244,27 @@ def _stripe_auth(config: BillingConfig) -> tuple[str, str]:
 def _create_stripe_checkout(
     db: Session,
     org_id: int,
-    package: CreditPackage,
+    plan: Plan,
     config: BillingConfig,
     *,
     receipt: str | None = None,
 ) -> Payment:
-    """Create a Stripe Checkout Session and its local Payment record."""
-    reference = receipt or f"lf_{org_id}_{package.code}_{uuid.uuid4().hex[:10]}"
+    """Create a Stripe Checkout Session for a subscription plan and its local Payment record."""
+    reference = receipt or f"lf_{org_id}_{plan.code}_{uuid.uuid4().hex[:10]}"
     base = settings.BASE_URL.rstrip("/")
     payload = {
         "mode": "payment",
         "client_reference_id": str(org_id),
         "success_url": f"{base}/billing/checkout/stripe?session_id={{CHECKOUT_SESSION_ID}}",
-        "cancel_url": f"{base}/billing/wallet",
+        "cancel_url": f"{base}/billing/portal",
         "line_items[0][quantity]": "1",
-        "line_items[0][price_data][currency]": (package.currency or "INR").lower(),
-        "line_items[0][price_data][unit_amount]": str(int(package.price_inr) * 100),
-        "line_items[0][price_data][product_data][name]": package.name,
-        "line_items[0][price_data][product_data][description]": package.description or f"{package.credits} credits",
+        "line_items[0][price_data][currency]": "inr",
+        "line_items[0][price_data][unit_amount]": str(int(plan.price_inr) * 100),
+        "line_items[0][price_data][product_data][name]": f"{plan.name} Plan",
+        "line_items[0][price_data][product_data][description]": f"{plan.monthly_credits} monthly credits · {plan.seats} seat(s)",
         "metadata[org_id]": str(org_id),
-        "metadata[package_code]": package.code,
-        "metadata[credits]": str(package.credits),
+        "metadata[plan_code]": plan.code,
+        "metadata[credits]": str(plan.monthly_credits),
         "metadata[reference]": reference,
     }
     try:
@@ -317,14 +293,14 @@ def _create_stripe_checkout(
 
     payment = Payment(
         org_id=org_id,
-        package_id=package.id,
+        plan_id=plan.id,
         provider="stripe",
         provider_order_id=session_id,
         checkout_url=checkout_url,
         status="created",
-        amount_inr=int(package.price_inr),
-        currency=package.currency or "INR",
-        credits=int(package.credits),
+        amount_inr=int(plan.price_inr),
+        currency="INR",
+        credits=int(plan.monthly_credits),
         idempotency_key=f"session:{session_id}",
     )
     db.add(payment)
@@ -340,21 +316,21 @@ def _find_stripe_payment(db: Session, session: dict[str, Any]) -> Payment | None
         return payment
     metadata = session.get("metadata") or {}
     org_id = session.get("client_reference_id") or metadata.get("org_id")
-    package_code = metadata.get("package_code")
-    if not org_id or not package_code:
+    plan_code = metadata.get("plan_code")
+    if not org_id or not plan_code:
         return None
-    package = db.query(CreditPackage).filter(CreditPackage.code == package_code).first()
-    if not package:
+    plan = db.query(Plan).filter(Plan.code == plan_code).first()
+    if not plan:
         return None
     payment = Payment(
         org_id=int(org_id),
-        package_id=package.id,
+        plan_id=plan.id,
         provider="stripe",
         provider_order_id=session_id,
         status="created",
-        amount_inr=int(session.get("amount_total") or package.price_inr * 100) // 100,
-        currency=(session.get("currency") or package.currency or "INR").upper(),
-        credits=int(metadata.get("credits") or package.credits),
+        amount_inr=int(session.get("amount_total") or plan.price_inr * 100) // 100,
+        currency=(session.get("currency") or "INR").upper(),
+        credits=int(metadata.get("credits") or plan.monthly_credits),
         idempotency_key=f"session:{session_id}",
     )
     db.add(payment)
@@ -362,10 +338,35 @@ def _find_stripe_payment(db: Session, session: dict[str, Any]) -> Payment | None
     return payment
 
 
+def _activate_subscription_for_payment(db: Session, payment: Payment) -> None:
+    """Activate or update the organization's Subscription to match the paid Plan."""
+    if not payment.plan_id:
+        return
+    sub = (
+        db.query(Subscription)
+        .filter(Subscription.org_id == payment.org_id)
+        .order_by(Subscription.created_at.desc())
+        .first()
+    )
+    period_end = datetime.now(timezone.utc) + timedelta(days=30)
+    if sub:
+        sub.plan_id = payment.plan_id
+        sub.status = SubStatus.active
+        sub.current_period_end = period_end
+    else:
+        db.add(Subscription(
+            org_id=payment.org_id,
+            plan_id=payment.plan_id,
+            status=SubStatus.active,
+            current_period_end=period_end,
+        ))
+    db.commit()
+
+
 def complete_stripe_session(
     db: Session, session: dict[str, Any], *, event_id: str | None = None
 ) -> Payment | None:
-    """Grant credits for a paid Stripe Checkout Session, exactly once."""
+    """Activate plan and grant credits for a paid Stripe Checkout Session, exactly once."""
     if str(session.get("payment_status") or "") != "paid":
         return None
     payment = _find_stripe_payment(db, session)
@@ -380,6 +381,7 @@ def complete_stripe_session(
     payment.error = None
     payment.updated_at = datetime.now(timezone.utc)
     db.commit()
+    _activate_subscription_for_payment(db, payment)
     wallet.grant_payment_credits(
         db, payment, idempotency_key=f"payment:{payment.provider_payment_id or payment.id}"
     )
@@ -421,6 +423,7 @@ def mark_stripe_payment_failed(db: Session, session: dict[str, Any]) -> bool:
     payment.status = "failed"
     payment.error = str(session.get("error") or "Stripe checkout was not completed.")[:2000]
     db.commit()
+    _send_payment_failed(db, payment)
     return True
 
 
@@ -431,6 +434,7 @@ def confirm_checkout(db: Session, payment: Payment, razorpay_payment_id: str) ->
     payment.error = None
     payment.updated_at = datetime.now(timezone.utc)
     db.commit()
+    _activate_subscription_for_payment(db, payment)
     wallet.grant_payment_credits(db, payment, idempotency_key=f"payment:{razorpay_payment_id}")
     _send_receipt(db, payment)
     return payment
@@ -511,7 +515,7 @@ def _send_receipt(db: Session, payment: Payment) -> None:
     try:
         org = db.get(Organization, payment.org_id)
         owner = db.get(User, org.owner_id) if org else None
-        package = db.get(CreditPackage, payment.package_id) if payment.package_id else None
+        plan = db.get(Plan, payment.plan_id) if payment.plan_id else None
         if not owner:
             return
         send_notification(
@@ -519,13 +523,37 @@ def _send_receipt(db: Session, payment: Payment) -> None:
             owner.email,
             {
                 "amount": f"₹{payment.amount_inr:,}",
-                "plan_name": package.name if package else "Credit top-up",
+                "plan_name": plan.name if plan else "Subscription plan",
                 "credits": payment.credits,
+                "gateway": (payment.provider or "gateway").title(),
+                "payment_id": payment.id,
             },
             db,
         )
     except Exception as exc:  # noqa: BLE001 - email must never fail a webhook
         log.warning("payment receipt notification failed: %s", exc)
+
+
+def _send_payment_failed(db: Session, payment: Payment) -> None:
+    try:
+        org = db.get(Organization, payment.org_id)
+        owner = db.get(User, org.owner_id) if org else None
+        plan = db.get(Plan, payment.plan_id) if payment.plan_id else None
+        if not owner:
+            return
+        send_notification(
+            "payment_failed",
+            owner.email,
+            {
+                "amount": f"₹{payment.amount_inr:,}",
+                "plan_name": plan.name if plan else "Subscription plan",
+                "gateway": (payment.provider or "gateway").title(),
+                "reason": payment.error or "Payment could not be completed.",
+            },
+            db,
+        )
+    except Exception as exc:  # noqa: BLE001 - email must never fail a webhook
+        log.warning("payment failed notification error: %s", exc)
 
 
 def _handle_captured(db: Session, payload: dict[str, Any], event_id: str | None) -> str:
@@ -544,6 +572,7 @@ def _handle_captured(db: Session, payload: dict[str, Any], event_id: str | None)
     if entity.get("amount"):
         payment.amount_inr = int(entity["amount"]) // 100
     db.commit()
+    _activate_subscription_for_payment(db, payment)
     wallet.grant_payment_credits(db, payment, idempotency_key=f"payment:{payment_id or payment.id}")
     _send_receipt(db, payment)
     return "captured"
@@ -567,6 +596,7 @@ def _handle_failed(db: Session, payload: dict[str, Any], event_id: str | None) -
         or "Payment failed"
     )[:2000]
     db.commit()
+    _send_payment_failed(db, payment)
     # Deliberately no credit grant on failure.
     return "failed"
 

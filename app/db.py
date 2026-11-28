@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from app.config import settings
@@ -18,6 +18,22 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, futu
 
 class Base(DeclarativeBase):
     pass
+
+
+def ensure_schema_updates(bind=None) -> None:
+    """Idempotently ensure incremental columns exist on existing databases."""
+    target = bind or engine
+    try:
+        with target.begin() as conn:
+            conn.execute(
+                text(
+                    "ALTER TABLE payments "
+                    "ADD COLUMN IF NOT EXISTS plan_id INTEGER REFERENCES plans(id) ON DELETE SET NULL"
+                )
+            )
+    except Exception:
+        # Table may not exist yet before Base.metadata.create_all / alembic upgrade.
+        pass
 
 
 def get_db():

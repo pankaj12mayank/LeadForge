@@ -3,8 +3,9 @@
 {% block title %}Team — LeadForge{% endblock %}
 
 {% block content %}
-<div class="lf-view" style="display:flex;flex-direction:column;gap:20px;max-width:100%;box-sizing:border-box;">
+<div class="lf-view" style="display:flex;flex-direction:column;gap:20px;width:100%;max-width:100%;box-sizing:border-box;">
 
+  {% if can_manage %}
   <div class="lf-card lf-card-static" style="padding:22px 24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);">
     <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
       <div>
@@ -21,7 +22,6 @@
     </div>
   </div>
 
-  {% if can_manage %}
   <div class="lf-card lf-card-static" style="padding:22px 24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:14px;">
     <div>
       <h2 style="margin:0;font-size:20px;color:var(--fg);">Add a team member</h2>
@@ -47,8 +47,28 @@
     {% endif %}
   </div>
   {% else %}
-  <div class="lf-card lf-card-static" style="padding:16px 20px;border:1px solid var(--line);border-left:4px solid var(--acc2);border-radius:16px;background:var(--surf);font-size:13px;color:var(--mut);line-height:1.55;">
-    <strong style="color:var(--fg);">Team Member access:</strong> You can run lead searches, filter and export leads, and collaborate in this workspace. Only the workspace owner can add or remove members.
+  <!-- Member-only view: shows their Workspace Admin / Owner and Team cleanly without any plan/billing UI -->
+  <div class="lf-card lf-card-static" style="padding:22px 24px;border:1px solid var(--line);border-left:4px solid var(--acc2);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;">
+    <div style="display:flex;align-items:center;gap:14px;min-width:0;">
+      <span class="disp" style="width:46px;height:46px;border-radius:12px;background:var(--acc);color:var(--accfg);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;flex:none;">
+        {{ (owner_user.name[0] if owner_user and owner_user.name else owner_user.email[0] if owner_user and owner_user.email else 'A')|upper }}
+      </span>
+      <div style="min-width:0;">
+        <div style="font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);">Your Workspace Admin</div>
+        <div style="font-size:18px;font-weight:700;color:var(--fg);margin-top:2px;">
+          {{ owner_user.name or owner_user.email if owner_user else (org.name if org else 'Workspace Owner') }}
+        </div>
+        {% if owner_user and owner_user.email %}
+        <div class="mono" style="font-size:12px;color:var(--mut);margin-top:2px;">{{ owner_user.email }}</div>
+        {% endif %}
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      {{ badge("Workspace Owner", kind="acc") }}
+      <span class="mono" style="padding:7px 12px;border-radius:999px;background:var(--surf2);border:1px solid var(--line);font-size:12px;font-weight:700;color:var(--fg);">
+        {{ used }} team member{{ '' if used == 1 else 's' }}
+      </span>
+    </div>
   </div>
   {% endif %}
 
@@ -60,7 +80,9 @@
           <th style="padding:14px 10px;">WORKSPACE ROLE</th>
           <th style="padding:14px 10px;">STATUS</th>
           <th style="padding:14px 10px;">JOINED</th>
+          {% if can_manage %}
           <th style="padding:14px 20px;text-align:right;">ACTION</th>
+          {% endif %}
         </tr>
       </thead>
       <tbody>
@@ -79,7 +101,7 @@
           </td>
           <td style="padding:14px 10px;">
             {% if m.role == 'owner' %}
-              {{ badge("Owner", kind="acc") }}
+              {{ badge("Owner / Admin", kind="acc") }}
             {% else %}
               {{ badge("Member", kind="cold") }}
             {% endif %}
@@ -88,17 +110,19 @@
             {{ badge("Active" if m.is_active else "Disabled", kind="ok" if m.is_active else "bad") }}
           </td>
           <td class="mono" style="padding:14px 10px;color:var(--mut);font-size:13px;">{{ m.joined }}</td>
+          {% if can_manage %}
           <td style="padding:14px 20px;text-align:right;">
-            {% if can_manage and m.role != 'owner' %}
+            {% if m.role != 'owner' %}
             <form method="post" action="/team/{{ m.membership_id }}/remove" data-lf-confirm="Remove {{ m.email }} from this workspace?" data-lf-confirm-title="Remove team member" data-lf-confirm-danger="1" style="margin:0;">
               <button type="submit" class="lf-btn lf-btn-ghost-danger" style="min-height:38px;padding:8px 12px;">Remove</button>
             </form>
             {% else %}<span style="color:var(--mut);font-size:12px;">—</span>{% endif %}
           </td>
+          {% endif %}
         </tr>
         {% else %}
         <tr>
-          <td colspan="5" style="padding:36px;text-align:center;color:var(--mut);">No team members found.</td>
+          <td colspan="{{ 5 if can_manage else 4 }}" style="padding:36px;text-align:center;color:var(--mut);">No team members found.</td>
         </tr>
         {% endfor %}
       </tbody>

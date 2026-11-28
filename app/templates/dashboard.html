@@ -5,12 +5,15 @@
 {% block title %}Dashboard — LeadForge{% endblock %}
 
 {% block content %}
-<div class="lf-view" style="display:flex;flex-direction:column;gap:24px;">
+{% set mem_role = (membership.role.value|default(membership.role)) if membership is defined and membership else '' %}
+{% set user_role = (user.role.value|default(user.role)) if user and user.role else '' %}
+{% set is_ws_owner = (mem_role == 'owner') or (not mem_role and user_role in ['tenant_owner', 'user']) %}
+<div class="lf-view" style="display:flex;flex-direction:column;gap:24px;width:100%;">
 
   <!-- STAT CARDS ROW -->
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;">
     {{ stat_card("Total leads delivered", total_leads, note="Across all completed searches", points="0,26 15,22 30,24 45,18 60,12 75,14 90,6", stroke="var(--acc)") }}
-    {{ stat_card("Credits remaining", credits, note=(plan.name if plan else 'Starter') ~ " monthly quota", points="0,10 15,12 30,16 45,14 60,18 75,22 90,24", stroke="var(--acc2)") }}
+    {{ stat_card("Credits remaining", credits, note=((plan.name if plan else 'Starter') ~ " monthly quota") if is_ws_owner else "Available in workspace", points="0,10 15,12 30,16 45,14 60,18 75,22 90,24", stroke="var(--acc2)") }}
     {{ stat_card("Active searches", active_jobs_count, note="Running or queued in background", points="0,20 15,16 30,12 45,14 60,8 75,10 90,4", stroke="var(--ok)") }}
     {{ stat_card("Average fit score", avg_score ~ "/100", note="AI scored relevance rating", points="0,22 15,18 30,14 45,16 60,10 75,8 90,4", stroke="var(--warn)") }}
   </div>

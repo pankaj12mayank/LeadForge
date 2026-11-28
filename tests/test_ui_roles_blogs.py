@@ -164,7 +164,8 @@ def test_owner_workspace_ui_and_relationships(db):
             assert dash.status_code == 200
             assert "Fintech founders in Mumbai" in dash.text
             assert "Workspace Owner" in dash.text
-            assert "Credit Wallet" in dash.text
+            assert "Billing &amp; Plan" in dash.text
+            assert "Credit Wallet" not in dash.text
 
             leads = client.get("/leads")
             assert leads.status_code == 200
@@ -190,12 +191,13 @@ def test_owner_workspace_ui_and_relationships(db):
 
             portal = client.get("/billing/portal")
             assert portal.status_code == 200
-            assert "Credit wallet" in portal.text
+            assert "Payment transactions" in portal.text
             assert "AI outreach openers" in portal.text
+            assert "Credit wallet" not in portal.text
 
-            wallet = client.get("/billing/wallet")
-            assert wallet.status_code == 200
-            assert "42" in wallet.text
+            # Wallet route is completely removed.
+            wallet = client.get("/billing/wallet", headers={"Accept": "application/json"})
+            assert wallet.status_code == 404
     finally:
         app.dependency_overrides.clear()
 
@@ -211,21 +213,22 @@ def test_member_workspace_ui_and_permissions(db):
     app.dependency_overrides[current_org_id] = lambda: org.id
     try:
         with TestClient(app) as client:
+            dash = client.get("/dashboard")
+            assert dash.status_code == 200
+            assert "Team Member" in dash.text
+            assert "/billing/portal" not in dash.text
+            assert "Credit Wallet" not in dash.text
+
             team = client.get("/team")
             assert team.status_code == 200
-            assert "Team Member" in team.text
+            assert "Your Workspace Admin" in team.text
             assert "Add a team member" not in team.text
+            assert "Upgrade plan" not in team.text
 
-            portal = client.get("/billing/portal")
-            assert portal.status_code == 200
-            assert "Owner-managed billing" in portal.text
+            # Member is completely blocked from billing, team mutations, and admin
+            portal = client.get("/billing/portal", headers={"Accept": "application/json"})
+            assert portal.status_code == 403
 
-            wallet = client.get("/billing/wallet")
-            assert wallet.status_code == 200
-            assert "Owner-managed top-ups" in wallet.text
-            assert "42" in wallet.text
-
-            # Member cannot mutate team or billing
             add_resp = client.post(
                 "/team/add",
                 data={"email": "new@x.test", "name": "New", "password": "password123"},
@@ -238,6 +241,8 @@ def test_member_workspace_ui_and_permissions(db):
                 headers={"Accept": "application/json"},
             )
             assert sub_resp.status_code == 403
+            admin_resp = client.get("/admin", headers={"Accept": "application/json"})
+            assert admin_resp.status_code == 403
     finally:
         app.dependency_overrides.clear()
 
@@ -309,3 +314,296 @@ def test_fixed_sidebar_shell_prevents_main_content_wrapping():
     assert "position: fixed; top: 0; left: 0; bottom: 0;" in css
     assert "margin-left: var(--lf-sidebar-w);" in css
     assert ".lf-app-shell { --lf-sidebar-w: 260px; display: block;" in css
+
+
+def test_plan_payment_activates_subscription_and_grants_plan_credits(db):
+    from app.services import payments as payments_service
+    from app.services import wallet as wallet_service
+
+    owner, org, _ = _setup_workspace(
+        db, user_role=Role.tenant_owner, org_role=OrgRole.owner
+    )
+    starter = db.query(Plan).filter(Plan.code == "starter").first()
+    if not starter:
+        starter = Plan(code="starter", name="Starter", price_inr=999, monthly_credits=50, seats=1, features={})
+        db.add(starter)
+        db.flush()
+    pro = db.query(Plan).filter(Plan.code == "pro").first()
+    sub = db.query(Subscription).filter(Subscription.org_id == org.id).first()
+    sub.plan_id = starter.id
+    sub.status = SubStatus.trialing
+    db.commit()
+
+    payment = Payment(
+        org_id=org.id,
+        plan_id=pro.id,
+        provider="razorpay",
+        provider_order_id=f"order_plan_{uuid.uuid4().hex[:8]}",
+        status="created",
+        amount_inr=pro.price_inr,
+        currency="INR",
+        credits=pro.monthly_credits,
+        idempotency_key=f"order:plan_{uuid.uuid4().hex[:8]}",
+    )
+    db.add(payment)
+    db.commit()
+
+    before_credits = wallet_service.get_credits(org.id, db)
+    payments_service.confirm_checkout(db, payment, f"pay_plan_{uuid.uuid4().hex[:8]}")
+
+    db.refresh(sub)
+    assert sub.plan_id == pro.id
+    assert sub.status == SubStatus.active
+    assert wallet_service.get_credits(org.id, db) == before_credits + pro.monthly_credits
+
+
+def test_provider_view_honest_three_state_and_env_visibility(db, monkeypatch):
+    from app.config import settings
+    from app.models import ProviderConfig
+    from app.services.crypto import encrypt_secret
+    from app.services.provider_vault import ensure_provider_defaults, provider_view
+
+    ensure_provider_defaults(db)
+    db.commit()
+
+    row = db.query(ProviderConfig).filter(ProviderConfig.key == "serper").first()
+    assert row is not None
+    monkeypatch.setattr(settings, "SERPER_API_KEY", None)
+    row.enabled = True
+    row.secret_ciphertext = None
+    row.last_test_status = None
+
+    v_missing = provider_view(row)
+    assert v_missing["status_state"] == "needs_key"
+    assert v_missing["status_label"] == "Needs API key"
+    assert v_missing["is_ready"] is False
+    assert v_missing["key_source"] == "none"
+
+    monkeypatch.setattr(settings, "SERPER_API_KEY", "env-serper-secret-9999")
+    v_env = provider_view(row)
+    assert v_env["status_state"] == "ready"
+    assert v_env["status_label"] == "Active & Ready"
+    assert v_env["is_ready"] is True
+    assert v_env["key_source"] == "env"
+    assert v_env["has_secret"] is True
+    assert v_env["has_db_secret"] is False
+    assert v_env["secret_mask"] == "Configured via .env"
+
+    row.last_test_status = "failed"
+    v_failed = provider_view(row)
+    assert v_failed["status_state"] == "failed"
+    assert v_failed["status_label"] == "Test failed"
+    assert v_failed["is_ready"] is False
+
+    row.enabled = False
+    v_disabled = provider_view(row)
+    assert v_disabled["status_state"] == "disabled"
+    assert v_disabled["status_label"] == "Disabled"
+    assert v_disabled["is_ready"] is False
+
+    monkeypatch.setattr(settings, "SERPER_API_KEY", None)
+    row.enabled = True
+    row.last_test_status = None
+    row.secret_ciphertext = encrypt_secret("vault-secret-123456")
+    v_vault = provider_view(row)
+    assert v_vault["key_source"] == "vault"
+    assert v_vault["has_db_secret"] is True
+    assert v_vault["status_state"] == "ready"
+
+
+def test_ssrf_validate_external_url():
+    from app.services.provider_tests import validate_external_url
+
+    assert validate_external_url("https://api.example.com/v1/leads")[0] is True
+    assert validate_external_url("http://api.example.com/v1/leads")[0] is False
+    assert validate_external_url("https://localhost/admin")[0] is False
+    assert validate_external_url("https://127.0.0.1/api")[0] is False
+    assert validate_external_url("https://10.0.0.5/hook")[0] is False
+    assert validate_external_url("https://169.254.169.254/latest/meta-data/")[0] is False
+
+
+def test_admin_provider_toggle_and_ssrf_guard(db):
+    from app.models import ProviderConfig
+    from app.services.provider_vault import ensure_provider_defaults
+
+    ensure_provider_defaults(db)
+    db.commit()
+
+    admin_user, admin_org, _ = _setup_workspace(
+        db, user_role=Role.system_owner, org_role=OrgRole.owner
+    )
+    row = db.query(ProviderConfig).filter(ProviderConfig.key == "apollo").first()
+    initial_enabled = bool(row.enabled)
+
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[require_admin] = lambda: admin_user
+    try:
+        with TestClient(app) as client:
+            toggle_resp = client.post(f"/admin/providers/{row.id}/toggle", follow_redirects=False)
+            assert toggle_resp.status_code == 303
+            db.refresh(row)
+            assert bool(row.enabled) is (not initial_enabled)
+
+            bad_key = f"ssrf_{uuid.uuid4().hex[:6]}"
+            ssrf_resp = client.post(
+                "/admin/providers/new",
+                data={
+                    "key": bad_key,
+                    "display_name": "Evil Internal Source",
+                    "kind": "custom",
+                    "category": "Custom",
+                    "base_url": "http://127.0.0.1:8080/internal",
+                    "api_key": "",
+                    "config_json": "{}",
+                },
+                follow_redirects=False,
+            )
+            assert ssrf_resp.status_code == 303
+            assert db.query(ProviderConfig).filter(ProviderConfig.key == bad_key).first() is None
+
+            page = client.get("/admin/providers")
+            assert page.status_code == 200
+            assert "Email enrichment waterfall" in page.text
+            assert "Needs API Key" in page.text
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_custom_rest_source_and_skrapp_enrichment(monkeypatch):
+    import asyncio
+    from app.services import enrich
+    from app.services.provider_vault import ProviderSnapshot
+    from app.services.sources.custom import CustomRESTSource
+
+    class FakeResp:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, params=None, headers=None):
+            if "skrapp.io" in url:
+                return FakeResp(200, {"email": "rhea@acme.io", "accuracy": "valid"})
+            return FakeResp(
+                200,
+                {
+                    "data": {
+                        "items": [
+                            {
+                                "name": "Rhea Sen",
+                                "title": "Head of Growth",
+                                "company": "Acme Pay",
+                                "domain": "acmepay.io",
+                                "location": "Bengaluru",
+                            }
+                        ]
+                    }
+                },
+            )
+
+    monkeypatch.setattr("app.services.sources.custom.httpx.AsyncClient", FakeClient)
+    monkeypatch.setattr("app.services.enrich.httpx.AsyncClient", FakeClient)
+
+    src = CustomRESTSource(
+        ProviderSnapshot(
+            key="custom_dir",
+            name="Custom Directory",
+            kind="custom",
+            enabled=True,
+            base_url="https://api.example.com/leads",
+            api_key="tok-123",
+            config={"results_path": "data.items", "query_param": "q"},
+        )
+    )
+    rows = asyncio.run(src.search({"keywords": ["fintech"]}, limit=5))
+    assert len(rows) == 1
+    assert rows[0]["name"] == "Rhea Sen"
+    assert rows[0]["domain"] == "acmepay.io"
+
+    email = asyncio.run(enrich._skrapp_email("skrapp-key", "acmepay.io", "Rhea Sen"))
+    assert email == "rhea@acme.io"
+
+
+def test_all_eight_system_email_templates_and_triggers(db, monkeypatch):
+    from app.routers import billing as billing_router
+    from app.services import notifications as notif
+    from app.services import payments as payments_service
+    from app import worker
+
+    sent = []
+
+    def fake_send(to, subject, body, *, html=None, smtp=None):
+        sent.append({"to": to, "subject": subject, "body": body, "html": html or ""})
+        return True
+
+    monkeypatch.setattr("app.services.email.send_email", fake_send)
+
+    expected_keys = {
+        "welcome_signup",
+        "password_reset",
+        "team_invite",
+        "job_done",
+        "job_failed",
+        "subscription_activated",
+        "payment_receipt",
+        "payment_failed",
+    }
+    assert set(notif.DEFAULT_EVENTS.keys()) == expected_keys
+    assert set(notif.DEFAULT_TEMPLATES.keys()) == expected_keys
+
+    templates = notif.get_templates(db)
+    assert {t.key for t in templates}.issuperset(expected_keys)
+    for t in templates:
+        subj, txt, html = notif.render_template(t, {})
+        assert subj and txt and html
+        assert "Powered by" in html and "SSP" in html
+
+    owner, org, _ = _setup_workspace(
+        db, user_role=Role.tenant_owner, org_role=OrgRole.owner
+    )
+    pro = db.query(Plan).filter(Plan.code == "pro").first()
+    search = Search(org_id=org.id, user_id=owner.id, query="fintech founders")
+    db.add(search)
+    db.flush()
+    job = Job(org_id=org.id, search_id=search.id, type="search", status=JobStatus.running)
+    db.add(job)
+    payment = Payment(
+        org_id=org.id,
+        plan_id=pro.id,
+        provider="razorpay",
+        provider_order_id=f"ord_fail_{uuid.uuid4().hex[:6]}",
+        status="created",
+        amount_inr=pro.price_inr,
+        currency="INR",
+        credits=pro.monthly_credits,
+        idempotency_key=f"ord_fail_{uuid.uuid4().hex[:6]}",
+    )
+    db.add(payment)
+    db.commit()
+
+    worker._done_job(db, job, {"delivered": 12})
+    worker._fail_job(db, job, "Upstream timeout")
+    billing_router._notify_subscription_activated(db, org.id, owner.email, pro)
+    payments_service._handle_failed(
+        db,
+        {"payload": {"payment": {"entity": {"order_id": payment.provider_order_id, "error_description": "Bank declined"}}}},
+        f"evt_fail_{uuid.uuid4().hex[:6]}",
+    )
+
+    subjects = "\n".join(m["subject"] for m in sent)
+    assert "lead list is ready" in subjects
+    assert "search could not finish" in subjects
+    assert "plan is active" in subjects
+    assert "Payment could not be completed" in subjects

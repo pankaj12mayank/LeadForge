@@ -100,7 +100,10 @@ async def lifespan(app: FastAPI):
     global _worker_thread, _worker_stop
     logging.basicConfig(level=settings.LOG_LEVEL.upper())
 
+    from app.db import ensure_schema_updates
     from app.worker import run_forever
+
+    ensure_schema_updates()
 
     _worker_stop = threading.Event()
     _worker_thread = threading.Thread(

@@ -17,7 +17,7 @@
 
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-top:20px;font-size:13px;">
       <div><div style="color:var(--mut);font-size:11px;">Organization</div><strong style="color:var(--fg);">{{ payment.org.name if payment.org else '—' }}</strong></div>
-      <div><div style="color:var(--mut);font-size:11px;">Package</div><strong style="color:var(--fg);">{{ payment.package.name if payment.package else 'Subscription' }}</strong></div>
+      <div><div style="color:var(--mut);font-size:11px;">Plan</div><strong style="color:var(--fg);">{{ payment.plan.name if payment.plan else 'Subscription' }}</strong></div>
       <div><div style="color:var(--mut);font-size:11px;">Amount</div><strong style="color:var(--fg);">₹{{ '{:,}'.format(payment.amount_inr) }}</strong></div>
       <div><div style="color:var(--mut);font-size:11px;">Credits granted</div><strong style="color:var(--fg);">{{ payment.credits_granted }} / {{ payment.credits }}</strong></div>
       <div><div style="color:var(--mut);font-size:11px;">Payment ID</div><strong class="mono" style="color:var(--fg);overflow-wrap:anywhere;">{{ payment.provider_payment_id or '—' }}</strong></div>
