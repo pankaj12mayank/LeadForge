@@ -301,3 +301,11 @@ def test_blogs_public_and_admin_studio(db):
             assert f"/blog/{p1.slug}" not in related_section
     finally:
         app.dependency_overrides.clear()
+
+
+def test_fixed_sidebar_shell_prevents_main_content_wrapping():
+    from pathlib import Path
+    css = (Path(__file__).resolve().parents[1] / "app" / "static" / "css" / "theme.css").read_text(encoding="utf-8")
+    assert "position: fixed; top: 0; left: 0; bottom: 0;" in css
+    assert "margin-left: var(--lf-sidebar-w);" in css
+    assert ".lf-app-shell { --lf-sidebar-w: 260px; display: block;" in css
