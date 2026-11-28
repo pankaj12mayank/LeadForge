@@ -1,61 +1,84 @@
 {% extends "base.html" %}
 {% set active_page = active_page or 'dashboard' %}
+{% set user_role = (user.role.value|default(user.role)) if user and user.role else '' %}
+{% set mem_role = (membership.role.value|default(membership.role)) if membership is defined and membership else '' %}
+{% set is_ws_owner = (mem_role == 'owner') or (not mem_role and user_role in ['tenant_owner', 'user']) %}
+{% set role_badge_label = 'System Owner' if user_role in ['system_owner', 'admin'] else ('Workspace Owner' if is_ws_owner else 'Team Member') %}
 
 {% block body %}
 <div class="lf lf-app-shell" style="box-sizing:border-box;position:relative;min-height:100vh;">
 
   <!-- SIDEBAR (Desktop side-by-side, mobile stack) -->
-  <aside class="lf-app-sidebar" style="box-sizing:border-box;padding:24px 18px;border-right:1px solid var(--line);background:var(--surf);display:flex;flex-direction:column;gap:24px;">
-    
-    <!-- Logo -->
-    <a href="/dashboard" style="display:flex;align-items:center;gap:12px;padding:4px 8px;text-decoration:none;" aria-label="LeadForge home">
-      <svg width="34" height="34" viewBox="0 0 40 40" aria-hidden="true" class="lf-logo">
-        <rect width="40" height="40" rx="10" fill="var(--acc)"></rect>
-        <path d="M8 10h24v6H8z" fill="var(--accfg)"></path>
-        <path d="M11 18h18l-5 8v3h-8v-3z" fill="var(--accfg)"></path>
-        <rect x="12" y="31" width="16" height="3" rx="1.5" fill="var(--accfg)"></rect>
-      </svg>
-      <span class="disp" style="font-weight:700;font-size:20px;color:var(--fg);letter-spacing:-0.03em;">LeadForge</span>
-    </a>
+  <aside class="lf-app-sidebar" style="box-sizing:border-box;padding:24px 18px;border-right:1px solid var(--line);background:var(--surf);display:flex;flex-direction:column;gap:20px;">
+
+    <!-- Logo + Workspace Role Pill -->
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;">
+      <a href="/dashboard" style="display:flex;align-items:center;gap:12px;text-decoration:none;min-width:0;" aria-label="LeadForge home">
+        <svg width="34" height="34" viewBox="0 0 40 40" aria-hidden="true" class="lf-logo" style="flex:none;">
+          <rect width="40" height="40" rx="10" fill="var(--acc)"></rect>
+          <path d="M8 10h24v6H8z" fill="var(--accfg)"></path>
+          <path d="M11 18h18l-5 8v3h-8v-3z" fill="var(--accfg)"></path>
+          <rect x="12" y="31" width="16" height="3" rx="1.5" fill="var(--accfg)"></rect>
+        </svg>
+        <span class="disp" style="font-weight:700;font-size:20px;color:var(--fg);letter-spacing:-0.03em;">LeadForge</span>
+      </a>
+      <span class="mono" style="font-size:10px;font-weight:700;padding:3px 7px;border-radius:6px;background:var(--surf2);color:{{ 'var(--acc)' if is_ws_owner else 'var(--acc2)' }};border:1px solid var(--line);white-space:nowrap;">
+        {{ 'OWNER' if is_ws_owner else 'MEMBER' }}
+      </span>
+    </div>
 
     <!-- New search CTA button -->
-    <button class="lf-btn" onclick="lfOpenSearchModal()" style="display:flex;align-items:center;justify-content:center;gap:8px;padding:12px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;width:100%;">
+    <button type="button" class="lf-btn lf-primary-btn" onclick="lfOpenSearchModal()" style="display:flex;align-items:center;justify-content:center;gap:8px;padding:12px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;width:100%;">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
       <span>New search</span>
     </button>
 
     <!-- Main Navigation Links -->
-    <nav aria-label="Main Navigation" style="display:flex;flex-direction:column;gap:4px;">
-      <a href="/dashboard" class="lf-nav" style="display:flex;align-items:center;gap:12px;padding:11px 14px;border:0;border-radius:12px;background:{{ 'var(--surf2)' if active_page=='dashboard' else 'transparent' }};color:{{ 'var(--acc)' if active_page=='dashboard' else 'var(--fg)' }};font-weight:700;font-size:14px;min-height:44px;">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect></svg>
-        <span>Dashboard</span>
-      </a>
+    <nav aria-label="Main Navigation" style="display:flex;flex-direction:column;gap:14px;">
+      <div class="lf-nav-group">
+        <div class="lf-nav-label">Workspace</div>
+        <a href="/dashboard" class="lf-nav {{ 'is-active' if active_page=='dashboard' else '' }}" style="display:flex;align-items:center;gap:12px;padding:11px 14px;border:0;border-radius:12px;background:{{ 'var(--surf2)' if active_page=='dashboard' else 'transparent' }};color:{{ 'var(--acc)' if active_page=='dashboard' else 'var(--fg)' }};font-weight:700;font-size:14px;min-height:44px;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect></svg>
+          <span>Dashboard</span>
+        </a>
 
-      <a href="/leads" class="lf-nav" style="display:flex;align-items:center;gap:12px;padding:11px 14px;border:0;border-radius:12px;background:{{ 'var(--surf2)' if active_page=='leads' else 'transparent' }};color:{{ 'var(--acc)' if active_page=='leads' else 'var(--fg)' }};font-weight:700;font-size:14px;min-height:44px;">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
-        <span>Leads</span>
-      </a>
+        <a href="/leads" class="lf-nav {{ 'is-active' if active_page=='leads' else '' }}" style="display:flex;align-items:center;gap:12px;padding:11px 14px;border:0;border-radius:12px;background:{{ 'var(--surf2)' if active_page=='leads' else 'transparent' }};color:{{ 'var(--acc)' if active_page=='leads' else 'var(--fg)' }};font-weight:700;font-size:14px;min-height:44px;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><polyline points="16 11 18 13 22 9"></polyline></svg>
+          <span>Leads</span>
+        </a>
 
-      <a href="/searches" class="lf-nav" style="display:flex;align-items:center;gap:12px;padding:11px 14px;border:0;border-radius:12px;background:{{ 'var(--surf2)' if active_page=='searches' or active_page=='jobs' else 'transparent' }};color:{{ 'var(--acc)' if active_page=='searches' or active_page=='jobs' else 'var(--fg)' }};font-weight:700;font-size:14px;min-height:44px;">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><path d="M21 21l-4.3-4.3"></path></svg>
-        <span>Searches &amp; Jobs</span>
-      </a>
+        <a href="/searches" class="lf-nav {{ 'is-active' if active_page=='searches' or active_page=='jobs' else '' }}" style="display:flex;align-items:center;gap:12px;padding:11px 14px;border:0;border-radius:12px;background:{{ 'var(--surf2)' if active_page=='searches' or active_page=='jobs' else 'transparent' }};color:{{ 'var(--acc)' if active_page=='searches' or active_page=='jobs' else 'var(--fg)' }};font-weight:700;font-size:14px;min-height:44px;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><path d="M21 21l-4.3-4.3"></path></svg>
+          <span>Searches &amp; Jobs</span>
+        </a>
+      </div>
 
-      <a href="/team" class="lf-nav" style="display:flex;align-items:center;gap:12px;padding:11px 14px;border:0;border-radius:12px;background:{{ 'var(--surf2)' if active_page=='team' else 'transparent' }};color:{{ 'var(--acc)' if active_page=='team' else 'var(--fg)' }};font-weight:700;font-size:14px;min-height:44px;">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
-        <span>Team</span>
-      </a>
+      <div class="lf-nav-group">
+        <div class="lf-nav-label">Organization</div>
+        <a href="/team" class="lf-nav {{ 'is-active' if active_page=='team' else '' }}" style="display:flex;align-items:center;gap:12px;padding:11px 14px;border:0;border-radius:12px;background:{{ 'var(--surf2)' if active_page=='team' else 'transparent' }};color:{{ 'var(--acc)' if active_page=='team' else 'var(--fg)' }};font-weight:700;font-size:14px;min-height:44px;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+          <span>Team</span>
+        </a>
 
-      <a href="/billing/portal" class="lf-nav" style="display:flex;align-items:center;gap:12px;padding:11px 14px;border:0;border-radius:12px;background:{{ 'var(--surf2)' if active_page=='billing' else 'transparent' }};color:{{ 'var(--acc)' if active_page=='billing' else 'var(--fg)' }};font-weight:700;font-size:14px;min-height:44px;">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect><line x1="1" y1="10" x2="23" y2="10"></line></svg>
-        <span>Billing &amp; Plan</span>
-      </a>
+        <a href="/billing/portal" class="lf-nav {{ 'is-active' if active_page=='billing' else '' }}" style="display:flex;align-items:center;gap:12px;padding:11px 14px;border:0;border-radius:12px;background:{{ 'var(--surf2)' if active_page=='billing' else 'transparent' }};color:{{ 'var(--acc)' if active_page=='billing' else 'var(--fg)' }};font-weight:700;font-size:14px;min-height:44px;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect><line x1="1" y1="10" x2="23" y2="10"></line></svg>
+          <span>Billing &amp; Plan</span>
+        </a>
 
-      {% if user and ((user.role.value|default(user.role)) in ['system_owner', 'admin']) %}
-      <a href="/admin" class="lf-nav" style="display:flex;align-items:center;gap:12px;padding:11px 14px;border:0;border-radius:12px;background:transparent;color:var(--acc2);font-weight:700;font-size:14px;min-height:44px;margin-top:6px;">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
-        <span>Admin Panel</span>
-      </a>
+        <a href="/billing/wallet" class="lf-nav {{ 'is-active' if active_page=='wallet' else '' }}" style="display:flex;align-items:center;gap:12px;padding:11px 14px;border:0;border-radius:12px;background:{{ 'var(--surf2)' if active_page=='wallet' else 'transparent' }};color:{{ 'var(--acc)' if active_page=='wallet' else 'var(--fg)' }};font-weight:700;font-size:14px;min-height:44px;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z"></path><path d="M16 14h.01"></path><path d="M2 10h20"></path></svg>
+          <span>Credit Wallet</span>
+        </a>
+      </div>
+
+      {% if user and user_role in ['system_owner', 'admin'] %}
+      <div class="lf-nav-group">
+        <div class="lf-nav-label">Platform</div>
+        <a href="/admin" class="lf-nav" style="display:flex;align-items:center;gap:12px;padding:11px 14px;border:0;border-radius:12px;background:transparent;color:var(--acc2);font-weight:700;font-size:14px;min-height:44px;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+          <span>Admin Panel</span>
+        </a>
+      </div>
       {% endif %}
     </nav>
 
@@ -63,16 +86,20 @@
     {% set credit_bal = credits if credits is defined and credits is not none else 10 %}
     {% set credit_max = (plan.monthly_credits if plan and plan.monthly_credits else 50) %}
     {% set credit_pct = (([((credit_bal / credit_max) * 100)|round|int, 100]|min) if credit_max else 10) %}
+    {% set sub_status_val = (sub.status.value|default(sub.status)) if sub and sub.status else '' %}
     <div data-sidebar-card style="margin-top:auto;padding:16px;border:1px solid var(--line);border-radius:16px;background:var(--bg);">
       <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;">
         <span style="color:var(--fg);">Credits</span>
         <span class="mono" style="color:var(--fg);"><span id="sidebar-credit-count">{{ credit_bal }}</span> / {{ credit_max }}</span>
       </div>
       <div style="margin-top:10px;height:8px;border-radius:6px;background:var(--surf2);overflow:hidden;">
-        <div style="width:{{ credit_pct }}%;height:100%;background:var(--acc);border-radius:6px;transition:width .6s ease;"></div>
+        <div style="width:{{ credit_pct }}%;height:100%;background:{{ 'var(--bad)' if credit_bal <= 0 else 'var(--acc)' }};border-radius:6px;transition:width .6s ease;"></div>
       </div>
-      <div style="margin-top:10px;font-size:12px;color:var(--mut);">
-        {{ plan.name if plan else 'Starter' }} plan{% if sub and sub.status == 'trial' %}, trial active{% endif %}
+      <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--mut);">
+        <span>{{ plan.name if plan else 'Starter' }}{% if sub_status_val == 'trialing' %} · trial{% endif %}</span>
+        {% if is_ws_owner %}
+        <a href="/billing/wallet" class="lf-link" style="color:var(--acc);font-weight:700;">Top up &rarr;</a>
+        {% endif %}
       </div>
     </div>
 
@@ -86,7 +113,13 @@
     <!-- HEADER -->
     <header class="lf-app-header lf-page-header-actions" style="border-bottom:1px solid var(--line);background:var(--surf);">
       <div>
-        <h1 style="margin:0;font-size:24px;font-weight:700;color:var(--fg);">{{ page_title or 'Dashboard' }}</h1>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h1 style="margin:0;font-size:24px;font-weight:700;color:var(--fg);">{{ page_title or 'Dashboard' }}</h1>
+          <span class="lf-badge" style="font-size:11px;padding:3px 10px;">
+            <span class="dot" style="background:{{ 'var(--acc)' if is_ws_owner else 'var(--acc2)' }};"></span>
+            <span>{{ role_badge_label }}</span>
+          </span>
+        </div>
         {% if page_sub %}
         <div style="font-size:13px;color:var(--mut);margin-top:3px;">{{ page_sub }}</div>
         {% endif %}
@@ -94,14 +127,14 @@
 
       <div style="display:flex;align-items:center;gap:12px;">
         <!-- Theme Toggle -->
-        <button class="lf-btn lf-ghost" onclick="lfToggleTheme()" aria-label="Toggle light and dark theme" style="width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surf);color:var(--fg);display:flex;align-items:center;justify-content:center;">
+        <button type="button" class="lf-btn lf-ghost" onclick="lfToggleTheme()" aria-label="Toggle light and dark theme" style="width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surf);color:var(--fg);display:flex;align-items:center;justify-content:center;">
           <svg class="lf-theme-icon-sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:none;"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
           <svg class="lf-theme-icon-moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
         </button>
 
         <!-- User Profile Dropdown -->
         <div class="lf-dropdown-wrapper" style="position:relative;">
-          <button class="lf-btn lf-ghost lf-dropdown-toggle" onclick="lfToggleDropdown('user-menu-dropdown', event)" aria-expanded="false" aria-controls="user-menu-dropdown" aria-haspopup="true" style="display:flex;align-items:center;gap:10px;padding:4px 12px 4px 4px;border-radius:14px;border:1px solid var(--line);background:var(--surf);color:var(--fg);min-height:44px;">
+          <button type="button" class="lf-btn lf-ghost lf-dropdown-toggle" onclick="lfToggleDropdown('user-menu-dropdown', event)" aria-expanded="false" aria-controls="user-menu-dropdown" aria-haspopup="true" style="display:flex;align-items:center;gap:10px;padding:4px 12px 4px 4px;border-radius:14px;border:1px solid var(--line);background:var(--surf);color:var(--fg);min-height:44px;">
             <span class="disp" style="width:36px;height:36px;border-radius:10px;background:var(--acc);color:var(--accfg);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;">
               {{ (user.name[0] if user and user.name else user.email[0] if user and user.email else 'U')|upper }}
             </span>
@@ -112,17 +145,26 @@
           </button>
 
           <!-- Dropdown items -->
-          <div id="user-menu-dropdown" class="lf-dropdown-menu" role="menu" aria-label="Account menu">
+          <div id="user-menu-dropdown" class="lf-dropdown-menu" role="menu" aria-label="Account menu" style="min-width:220px;">
             <div style="padding:10px 12px;border-bottom:1px solid var(--line);font-size:13px;color:var(--mut);">
               <div style="font-weight:700;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ user.name or 'User' }}</div>
               <div style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ user.email }}</div>
+              <div style="font-size:11px;font-weight:700;color:{{ 'var(--acc)' if is_ws_owner else 'var(--acc2)' }};margin-top:4px;">{{ role_badge_label }}</div>
             </div>
-            <a href="/billing/portal" class="lf-row lf-dropdown-item" style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;font-size:13px;font-weight:600;color:var(--fg);text-decoration:none;">
+            <a href="/team" class="lf-row lf-dropdown-item" style="display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:10px 12px;border-radius:10px;font-size:13px;font-weight:600;color:var(--fg);text-decoration:none;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle></svg>
+              <span>Team seats</span>
+            </a>
+            <a href="/billing/portal" class="lf-row lf-dropdown-item" style="display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:10px 12px;border-radius:10px;font-size:13px;font-weight:600;color:var(--fg);text-decoration:none;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect><line x1="1" y1="10" x2="23" y2="10"></line></svg>
               <span>Billing &amp; plan</span>
             </a>
-            {% if user and ((user.role.value|default(user.role)) in ['system_owner', 'admin']) %}
-            <a href="/admin" class="lf-row lf-dropdown-item" style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;font-size:13px;font-weight:600;color:var(--acc2);text-decoration:none;">
+            <a href="/billing/wallet" class="lf-row lf-dropdown-item" style="display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:10px 12px;border-radius:10px;font-size:13px;font-weight:600;color:var(--fg);text-decoration:none;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z"></path><path d="M2 10h20"></path></svg>
+              <span>Credit wallet</span>
+            </a>
+            {% if user and user_role in ['system_owner', 'admin'] %}
+            <a href="/admin" class="lf-row lf-dropdown-item" style="display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:10px 12px;border-radius:10px;font-size:13px;font-weight:600;color:var(--acc2);text-decoration:none;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
               <span>Admin panel</span>
             </a>
@@ -153,7 +195,7 @@
     <h3 style="font-size:22px;margin:0;font-weight:700;color:var(--fg);font-family:'Sora',sans-serif;">New search</h3>
   </div>
   <p style="margin:8px 0 0;font-size:14px;color:var(--mut);line-height:1.5;">Describe who you sell to. LeadForge plans, searches, dedupes, enriches and scores leads.</p>
-  
+
   <form method="post" action="/searches" id="new-search-form" onsubmit="return lfValidateNewSearch(event)">
     <div style="margin-top:20px;">
       <label for="modal-search-q" style="font-size:13px;font-weight:700;color:var(--fg);">Search query <span style="color:var(--acc);">*</span></label>
@@ -168,14 +210,19 @@
           class="lf-in" style="margin-top:6px;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
       </div>
       <div style="flex:1 1 180px;padding:12px 14px;border-radius:12px;background:var(--surf2);border:1px solid var(--line);margin-top:24px;box-sizing:border-box;">
-        <div style="font-size:12px;color:var(--mut);font-weight:600;">Reserved credits</div>
+        <div style="font-size:12px;color:var(--mut);font-weight:600;">Reserved credits (bal: <span class="mono">{{ credit_bal }}</span>)</div>
         <div id="modal-reserved-text" class="mono" style="font-size:18px;font-weight:700;color:var(--fg);margin-top:2px;">10 credits</div>
       </div>
     </div>
 
+    <div id="modal-credit-warning" style="display:none;margin-top:12px;padding:10px 14px;border-radius:10px;background:var(--surf2);border:1px solid var(--warn);font-size:13px;color:var(--fg);">
+      Insufficient credits for this target count.
+      {% if is_ws_owner %}<a href="/billing/wallet" class="lf-link" style="color:var(--acc);font-weight:700;margin-left:4px;">Top up wallet &rarr;</a>{% endif %}
+    </div>
+
     <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:24px;">
       <button type="button" class="lf-btn lf-ghost" onclick="lfCloseModal()" style="padding:11px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:14px;min-height:44px;">Cancel</button>
-      <button type="submit" id="modal-submit-btn" class="lf-btn" style="padding:11px 22px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">Start search</button>
+      <button type="submit" id="modal-submit-btn" class="lf-btn lf-primary-btn" style="padding:11px 22px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">Start search</button>
     </div>
   </form>
 </div>
@@ -184,19 +231,27 @@
   var lfCurrentCredits = {{ credit_bal }};
   window.lfOpenSearchModal = function() {
     lfOpenModal('new-search-modal-template');
-    lfUpdateModalReserved(10);
+    var defaultTarget = lfCurrentCredits > 0 ? Math.min(10, lfCurrentCredits) : 10;
+    var tc = document.querySelector('#lf-modal-body #modal-search-tc');
+    if (tc) tc.value = defaultTarget;
+    lfUpdateModalReserved(defaultTarget);
+    var q = document.querySelector('#lf-modal-body #modal-search-q');
+    if (q) setTimeout(function() { q.focus(); }, 30);
   };
 
   window.lfUpdateModalReserved = function(val) {
     var count = parseInt(val, 10) || 0;
-    var el = document.getElementById('modal-reserved-text');
+    var el = document.querySelector('#lf-modal-body #modal-reserved-text');
     if (el) el.textContent = count + ' credit' + (count === 1 ? '' : 's');
-    var submit = document.getElementById('modal-submit-btn');
-    if (submit) submit.disabled = count > lfCurrentCredits;
+    var over = count > lfCurrentCredits || count < 1;
+    var submit = document.querySelector('#lf-modal-body #modal-submit-btn');
+    if (submit) submit.disabled = over;
+    var warn = document.querySelector('#lf-modal-body #modal-credit-warning');
+    if (warn) warn.style.display = count > lfCurrentCredits ? 'block' : 'none';
   };
 
   window.lfValidateNewSearch = function(e) {
-    var input = document.getElementById('modal-search-tc');
+    var input = document.querySelector('#lf-modal-body #modal-search-tc');
     var count = parseInt(input ? input.value : '10', 10) || 10;
     if (count > lfCurrentCredits) {
       e.preventDefault();

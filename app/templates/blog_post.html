@@ -5,45 +5,87 @@
 {% block content %}
 <nav class="lf-public-nav">
   <div class="lf-public-container lf-nav-inner">
-    <a href="/" class="lf-brand" aria-label="Home">
-      <svg width="32" height="32" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="var(--acc)"></rect><path d="M8 10h24v6H8z" fill="var(--accfg)"></path><path d="M11 18h18l-5 8v3h-8v-3z" fill="var(--accfg)"></path><rect x="12" y="31" width="16" height="3" rx="1.5" fill="var(--accfg)"></rect></svg>
+    <a href="/" class="lf-brand" aria-label="{{ c.site.name }} home">
+      <svg width="34" height="34" viewBox="0 0 40 40" aria-hidden="true" class="lf-logo"><rect width="40" height="40" rx="10" fill="var(--acc)"></rect><path d="M8 10h24v6H8z" fill="var(--accfg)"></path><path d="M11 18h18l-5 8v3h-8v-3z" fill="var(--accfg)"></path><rect x="12" y="31" width="16" height="3" rx="1.5" fill="var(--accfg)"></rect></svg>
       <span class="disp">{{ c.site.name }}</span>
     </a>
     <div class="lf-nav-links">
       <a class="lf-link" href="/">Home</a>
-      <a class="lf-link" href="/blog">Blog</a>
-      <a class="lf-link" href="/#pricing">Pricing</a>
+      <a class="lf-link" href="/blog" style="color:var(--acc);">Blog</a>
+      <a class="lf-link" href="/pricing">Pricing</a>
     </div>
-    <div class="lf-nav-actions"><a href="/auth/signup" class="lf-btn lf-nav-cta lf-nav-cta-primary lf-primary-btn">Start free trial</a></div>
+    <div class="lf-nav-actions">
+      <button type="button" class="lf-btn lf-ghost lf-icon-btn" onclick="lfToggleTheme()" aria-label="Toggle light and dark theme">
+        <svg class="lf-theme-icon-sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:none;"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
+        <svg class="lf-theme-icon-moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
+      </button>
+      {% if user %}
+      <a href="{{ workspace_url }}" class="lf-btn lf-btn-secondary lf-nav-cta">{{ 'Admin' if user_is_system_owner else 'Dashboard' }}</a>
+      {% else %}
+      <a href="/auth/login" class="lf-btn lf-ghost lf-nav-cta">Sign in</a>
+      {% endif %}
+      <a href="/auth/signup" class="lf-btn lf-nav-cta lf-nav-cta-primary lf-primary-btn">Start free trial</a>
+    </div>
   </div>
 </nav>
 
-<article class="lf-section">
-  <div class="lf-public-container lf-article-wrap">
-    <a href="/blog" class="lf-link lf-back-link">&larr; All articles</a>
-    <div class="lf-section-label">{{ date }} &bull; {{ article.author }}</div>
-    <h1 class="lf-section-title">{{ article.title }}</h1>
-    <p class="lf-section-sub">{{ article.excerpt }}</p>
-    {% if article.cover_url %}<img src="{{ article.cover_url }}" alt="{{ article.title }}" class="lf-blog-cover lf-article-cover" loading="lazy">{% endif %}
-    <div class="lf-prose">{{ body_html|safe }}</div>
-    <div class="lf-blog-tags">{% for tag in article.tags %}<span class="lf-tag">{{ tag }}</span>{% endfor %}</div>
+{% set word_count = (article.body or '').split()|length %}
+{% set read_mins = ([((word_count / 200)|round(0, 'ceil')|int), 1]|max) %}
 
-    <div class="lf-article-cta lf-card">
-      <h2>Ready to build your list?</h2>
-      <p>Describe your ideal customer in one sentence and get a scored lead list today.</p>
-      <a href="/auth/signup" class="lf-btn lf-cta-button lf-primary-btn">Start free trial</a>
+<article class="lf-section" style="flex:1;">
+  <div class="lf-public-container">
+    <div class="lf-article-wrap">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:24px;">
+        <a href="/blog" class="lf-link lf-back-link" style="margin-bottom:0;">&larr; All articles</a>
+        <button type="button" id="lf-copy-article-link" class="lf-btn lf-ghost" style="padding:7px 13px;border:1px solid var(--line);border-radius:10px;background:var(--surf);font-size:13px;font-weight:700;min-height:36px;">
+          Share link
+        </button>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span class="lf-section-label">{{ date }}</span>
+        <span style="color:var(--line);">&bull;</span>
+        <span class="mono" style="font-size:13px;color:var(--mut);font-weight:600;">{{ article.author }}</span>
+        <span style="color:var(--line);">&bull;</span>
+        <span class="mono" style="font-size:13px;color:var(--mut);font-weight:600;">{{ read_mins }} min read</span>
+      </div>
+
+      <h1 class="lf-section-title" style="font-size:clamp(30px, 4.4vw, 48px);line-height:1.1;">{{ article.title }}</h1>
+      {% if article.excerpt %}
+      <p class="lf-section-sub" style="font-size:18px;line-height:1.6;">{{ article.excerpt }}</p>
+      {% endif %}
+
+      {% if article.cover_url %}
+      <img src="{{ article.cover_url }}" alt="{{ article.title }}" class="lf-blog-cover lf-article-cover" loading="lazy">
+      {% endif %}
+
+      <div class="lf-prose">{{ body_html|safe }}</div>
+
+      {% if article.tags %}
+      <div class="lf-blog-tags" style="margin-top:28px;padding-top:20px;border-top:1px solid var(--line);">
+        {% for tag in article.tags %}<span class="lf-tag">{{ tag }}</span>{% endfor %}
+      </div>
+      {% endif %}
+
+      <div class="lf-article-cta lf-card lf-card-static">
+        <h2>Ready to build your list?</h2>
+        <p>Describe your ideal customer in one sentence and get a scored lead list today.</p>
+        <a href="/auth/signup" class="lf-btn lf-cta-button lf-primary-btn">Start free trial</a>
+      </div>
     </div>
 
-    {% if related %}
-    <div class="lf-related">
+    {% set other_posts = related|rejectattr('id', 'equalto', article.id)|list if related else [] %}
+    {% if other_posts %}
+    <div class="lf-related" style="max-width:1100px;margin:56px auto 0;">
       <h2>More from the blog</h2>
-      <div class="lf-grid lf-grid-blog">
-        {% for post in related %}
-        <div class="lf-card lf-blog-card">
-          <div class="lf-blog-meta">{{ (post.published_at or post.created_at).strftime('%d %b %Y') }}</div>
+      <div class="lf-grid lf-grid-blog" style="margin-top:20px;">
+        {% for post in other_posts %}
+        <article class="lf-card lf-blog-card">
+          <div class="lf-blog-meta">{{ (post.published_at or post.created_at).strftime('%d %b %Y') }} &bull; {{ post.author }}</div>
           <h3><a href="/blog/{{ post.slug }}" class="lf-link" style="color:var(--fg);">{{ post.title }}</a></h3>
-          <p>{{ post.excerpt }}</p>
-        </div>
+          <p class="lf-blog-excerpt" style="margin:0;">{{ post.excerpt }}</p>
+          <a href="/blog/{{ post.slug }}" class="lf-btn lf-ghost lf-blog-read" style="padding:7px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);font-size:13px;font-weight:700;min-height:36px;">Read article &rarr;</a>
+        </article>
         {% endfor %}
       </div>
     </div>
@@ -53,8 +95,26 @@
 
 <footer class="lf-public-footer">
   <div class="lf-public-container lf-footer-bottom">
-    <span>{{ c.site.footer_note }}</span>
+    <div>
+      <a href="/" class="lf-link">Home</a> &bull;
+      <a href="/blog" class="lf-link">Blog</a> &bull;
+      <a href="/pricing" class="lf-link">Pricing</a> &bull;
+      <a href="/privacy" class="lf-link">Privacy</a> &bull;
+      <a href="/terms" class="lf-link">Terms</a>
+    </div>
     <span class="mono">&copy; {{ c.footer.copyright }} &middot; Powered by <strong style="color:var(--acc);">SSP</strong></span>
   </div>
 </footer>
+
+<script>
+(function () {
+  var btn = document.getElementById('lf-copy-article-link');
+  if (!btn || !navigator.clipboard) return;
+  btn.addEventListener('click', function () {
+    navigator.clipboard.writeText(window.location.href).then(function () {
+      lfShowToast('ok', 'Link copied', 'Article link copied to clipboard.');
+    });
+  });
+})();
+</script>
 {% endblock %}

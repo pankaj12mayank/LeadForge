@@ -189,6 +189,11 @@ class Search(Base):
     is_saved: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
+    jobs: Mapped[list["Job"]] = relationship(
+        back_populates="search",
+        order_by="Job.created_at.desc()",
+    )
+
 
 class JobStatus(str, enum.Enum):
     queued = "queued"
@@ -210,6 +215,8 @@ class Job(Base):
     run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     result_summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+    search: Mapped["Search | None"] = relationship(back_populates="jobs")
 
 
 class Lead(Base):

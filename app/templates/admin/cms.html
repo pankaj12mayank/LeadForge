@@ -13,7 +13,7 @@
     </div>
     <div class="lf-cms-top-actions">
       <a href="/" target="_blank" rel="noopener" class="lf-btn lf-ghost">View live site &nearr;</a>
-      <button type="submit" form="" class="lf-btn lf-primary-btn" id="lf-cms-top-save">Save section</button>
+      <button type="button" class="lf-btn lf-primary-btn" id="lf-cms-top-save">Save section</button>
     </div>
   </div>
 
@@ -38,9 +38,10 @@
         <span class="lf-cms-dirty" hidden>Unsaved</span>
       </button>
       {% endfor %}
+      <div id="cms-search-empty" style="display:none;padding:18px 12px;text-align:center;font-size:12px;color:var(--mut);">No matching sections</div>
     </aside>
 
-    <main class="lf-cms-main">
+    <div class="lf-cms-main">
       {% for group in groups %}
       <form method="post" action="/admin/cms/{{ group.key }}/save"
             class="lf-cms-card {{ '' if loop.first else 'is-hidden' }}"
@@ -112,7 +113,7 @@
         </div>
       </form>
       {% endfor %}
-    </main>
+    </div>
   </div>
 </div>
 
@@ -148,10 +149,15 @@
   if (search) {
     search.addEventListener('input', function () {
       var q = search.value.trim().toLowerCase();
+      var visibleCount = 0;
       navButtons.forEach(function (btn) {
         var text = (btn.dataset.cmsLabel + ' ' + btn.textContent).toLowerCase();
-        btn.classList.toggle('is-filtered', q && text.indexOf(q) === -1);
+        var hide = !!(q && text.indexOf(q) === -1);
+        btn.classList.toggle('is-filtered', hide);
+        if (!hide) visibleCount += 1;
       });
+      var emptyMsg = document.getElementById('cms-search-empty');
+      if (emptyMsg) emptyMsg.style.display = visibleCount === 0 ? 'block' : 'none';
       forms.forEach(function (form) {
         var text = form.textContent.toLowerCase();
         form.classList.toggle('is-search-hidden', !!q && text.indexOf(q) === -1 && form.dataset.cmsForm !== activeKey);

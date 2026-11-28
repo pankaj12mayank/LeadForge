@@ -11,6 +11,7 @@ from app.db import get_db
 from app.models import Membership, OrgRole, Organization, Plan, Role, Subscription, User
 from app.pagination import paginate, page_url as build_page_url
 from app.responses import not_found, redirect_with_toast
+from app.services.quota import get_credits
 
 router = APIRouter()
 
@@ -64,6 +65,14 @@ def team_page(
         "is_active": u.is_active,
         "joined": m.created_at.strftime("%b %d, %Y") if m.created_at else "",
     } for u, m in members]
+    sub = (
+        db.query(Subscription)
+        .filter(Subscription.org_id == org_id)
+        .order_by(Subscription.created_at.desc())
+        .first()
+    )
+    plan = db.get(Plan, sub.plan_id) if sub and sub.plan_id else None
+    credits = get_credits(org_id, db)
     return _render(
         request,
         "team.html",
@@ -82,6 +91,10 @@ def team_page(
         remaining=max(0, seats - used),
         can_manage=can_manage_billing(user, membership),
         is_owner=getattr(membership.role, "value", membership.role) == OrgRole.owner.value,
+        credits=credits,
+        plan=plan,
+        sub=sub,
+        membership=membership,
         settings=settings,
         user=user,
     )

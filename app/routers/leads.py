@@ -4,10 +4,10 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.auth.deps import current_org_id, require_user
+from app.auth.deps import current_membership, current_org_id, require_user
 from app.config import settings
 from app.db import get_db
-from app.models import Lead, Plan, Subscription
+from app.models import Lead, Membership, Plan, Subscription
 from app.pagination import paginate, page_url as build_page_url
 from app.services.exporter import export_csv, export_xlsx
 from app.services.quota import get_credits
@@ -30,6 +30,7 @@ def _render(request: Request, template: str, status_code: int = 200, user=None, 
 def leads_list(
     request: Request,
     user=Depends(require_user),
+    membership: Membership = Depends(current_membership),
     org_id: int = Depends(current_org_id),
     q: str | None = None,
     tier: str | None = None,
@@ -98,6 +99,7 @@ def leads_list(
         credits=credits,
         sub=sub,
         plan=plan,
+        membership=membership,
     )
 
 

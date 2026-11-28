@@ -66,8 +66,11 @@
       <label class="lf-field">Name <input class="lf-in" name="display_name" value="{{ provider.name }}" required></label>
       <label class="lf-field">Base URL <input class="lf-in" name="base_url" value="{{ provider.base_url }}" placeholder="https://api.example.com/v1"></label>
       <label class="lf-field">Model
-        <input class="lf-in" name="model" id="lf-ai-model" value="{{ provider.model }}" list="lf-ai-models" placeholder="gpt-4o-mini">
-        <select id="lf-ai-models" class="lf-in" hidden aria-label="Available models"></select>
+        <input class="lf-in" name="model" id="lf-ai-model" value="{{ provider.model }}" list="lf-ai-models-list" placeholder="gpt-4o-mini">
+        <datalist id="lf-ai-models-list"></datalist>
+        <div id="lf-ai-models-wrap" hidden style="margin-top:6px;">
+          <select id="lf-ai-models" class="lf-in" aria-label="Available models"></select>
+        </div>
       </label>
       <label class="lf-field">API key <input class="lf-in" name="api_key" type="password" placeholder="{{ provider.secret_mask or 'unchanged' }}" autocomplete="new-password"></label>
       <label class="lf-field">Flavor
@@ -108,18 +111,37 @@
   }
 
   var modelsButton = document.getElementById('lf-ai-models-button');
+  var modelSelect = document.getElementById('lf-ai-models');
+  var modelInput = document.getElementById('lf-ai-model');
+  if (modelSelect && modelInput) {
+    modelSelect.addEventListener('change', function () {
+      if (this.value) modelInput.value = this.value;
+    });
+  }
   if (modelsButton) {
     modelsButton.addEventListener('click', function () {
       fetch(modelsButton.dataset.models, { method: 'POST', headers: { 'X-Requested-With': 'fetch' } })
         .then(function (r) { return r.json(); })
         .then(function (data) {
           var select = document.getElementById('lf-ai-models');
+          var wrap = document.getElementById('lf-ai-models-wrap');
+          var datalist = document.getElementById('lf-ai-models-list');
           var models = data.models || [];
-          select.innerHTML = models.map(function (model) {
-            return '<option value="' + String(model).replace(/"/g, '&quot;') + '"></option>';
+          var esc = function (s) {
+            return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          };
+          select.innerHTML = '<option value="">Choose a fetched model…</option>' + models.map(function (model) {
+            var safe = esc(model);
+            return '<option value="' + safe + '">' + safe + '</option>';
           }).join('');
+          if (datalist) {
+            datalist.innerHTML = models.map(function (model) {
+              return '<option value="' + esc(model) + '"></option>';
+            }).join('');
+          }
+          if (wrap) wrap.hidden = models.length === 0;
           select.hidden = models.length === 0;
-          if (models.length) lfShowToast('ok', 'Models loaded', 'Choose one from the Model field.');
+          if (models.length) lfShowToast('ok', 'Models loaded', 'Choose one from the Model dropdown.');
           else lfShowToast('warn', 'No models returned', 'Check the endpoint and API key.');
         })
         .catch(function () { lfShowToast('bad', 'Model fetch failed', 'Could not reach the provider.'); });

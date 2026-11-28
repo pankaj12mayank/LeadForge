@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, or_
 
 from app.auth.deps import require_admin
 from app.config import settings
@@ -1216,7 +1216,7 @@ def admin_payments(
         conditions = [Payment.provider_payment_id.ilike(like), Payment.provider_order_id.ilike(like)]
         if org_ids:
             conditions.append(Payment.org_id.in_(org_ids))
-        query = query.filter(*conditions)
+        query = query.filter(or_(*conditions))
     paging = paginate(query, page, per_page)
     metrics = payments_service.payment_metrics(db)
     packages = db.query(CreditPackage).order_by(CreditPackage.sort_order, CreditPackage.id).all()

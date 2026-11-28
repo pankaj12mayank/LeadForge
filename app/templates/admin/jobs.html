@@ -6,37 +6,49 @@
 {% block content %}
 <div class="lf-view" style="display:flex;flex-direction:column;gap:20px;">
 
-  <div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;">
+  <div class="lf-card lf-card-static" style="padding:16px 20px;border:1px solid var(--line);border-radius:18px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+    <div class="lf-filter-pills" role="navigation" aria-label="Filter jobs by status">
+      {% set active_status = status_filter or 'all' %}
+      {% for st_val, st_label in [('all', 'All jobs'), ('queued', 'Queued'), ('running', 'Running'), ('done', 'Done'), ('failed', 'Failed')] %}
+      <a href="/admin/jobs{{ '' if st_val == 'all' else '?status=' ~ st_val }}"
+         hx-get="/admin/jobs{{ '' if st_val == 'all' else '?status=' ~ st_val }}"
+         hx-target="#jobs-table-container" hx-select="#jobs-table-container" hx-push-url="true"
+         class="lf-filter-pill {{ 'is-active' if active_status == st_val else '' }}">
+        {{ st_label }}
+      </a>
+      {% endfor %}
+    </div>
+
     <form method="post" action="/admin/jobs/clear"
           data-lf-confirm="Clear completed and failed jobs? This cannot be undone." data-lf-confirm-title="Clear job history" data-lf-confirm-danger="1" style="margin:0;">
       <input type="hidden" name="scope" value="terminal">
-      <button type="submit" class="lf-btn lf-btn-ghost-danger" style="min-height:44px;">Clear job history</button>
+      <button type="submit" class="lf-btn lf-btn-ghost-danger" style="min-height:40px;padding:8px 14px;font-size:13px;">Clear job history</button>
     </form>
   </div>
 
-  <div id="jobs-table-container" class="lf-card" style="border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);overflow:hidden;">
+  <div id="jobs-table-container" class="lf-card lf-card-static" style="border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);overflow:hidden;">
     <div style="overflow-x:auto;">
       <table style="width:100%;min-width:820px;border-collapse:collapse;font-size:14px;">
         <thead>
-          <tr style="text-align:left;color:var(--mut);font-size:12px;letter-spacing:.04em;border-bottom:1px solid var(--line);">
-            <th style="padding:16px 20px;">JOB</th>
-            <th style="padding:16px 10px;">ORGANIZATION</th>
-            <th style="padding:16px 10px;">LEADS / TARGET</th>
-            <th style="padding:16px 10px;">STATUS</th>
-            <th style="padding:16px 10px;">NOTE / ERROR</th>
-            <th style="padding:16px 20px 16px 10px;text-align:right;">ACTIONS</th>
+          <tr style="text-align:left;color:var(--mut);font-size:12px;letter-spacing:.04em;background:var(--surf2);border-bottom:1px solid var(--line);">
+            <th style="padding:14px 20px;">JOB</th>
+            <th style="padding:14px 10px;">ORGANIZATION</th>
+            <th style="padding:14px 10px;">LEADS / TARGET</th>
+            <th style="padding:14px 10px;">STATUS</th>
+            <th style="padding:14px 10px;">NOTE / ERROR</th>
+            <th style="padding:14px 20px 14px 10px;text-align:right;">ACTIONS</th>
           </tr>
         </thead>
         <tbody>
           {% for j in jobs %}
           {% set status_val = j.status.value if j.status.value is defined else j.status %}
           <tr class="lf-row" style="border-top:1px solid var(--line);">
-            
+
             <!-- Job ID & query -->
             <td style="padding:12px 20px;">
               <div class="mono" style="font-weight:700;color:var(--fg);">#{{ j.id }}</div>
-              <div style="font-size:12px;color:var(--mut);margin-top:2px;">
-                {{ (j.result_summary.get('query') if j.result_summary and j.result_summary.get('query') else j.type)|capitalize }}
+              <div style="font-size:12px;color:var(--mut);margin-top:2px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                {{ j.search.query if j.search else ((j.result_summary.get('query') if j.result_summary and j.result_summary.get('query') else j.type)|capitalize) }}
               </div>
             </td>
 
@@ -48,7 +60,7 @@
             <!-- Leads / Target -->
             <td class="mono" style="padding:12px 10px;color:var(--fg);">
               {% if j.result_summary and j.result_summary.get('target_count') %}
-                {{ j.result_summary.get('target_count') }} target
+                {{ j.result_summary.get('collected', 0) }} / {{ j.result_summary.get('target_count') }}
               {% else %}
                 {{ j.attempts }} attempts
               {% endif %}
@@ -60,7 +72,7 @@
                 {% if status_val == 'done' %}
                 <span style="width:8px;height:8px;border-radius:50%;background:var(--ok);"></span> Done
                 {% elif status_val == 'running' %}
-                <span style="width:8px;height:8px;border-radius:50%;background:var(--acc2);"></span> Running
+                <span class="lf-dot" style="width:8px;height:8px;border-radius:50%;background:var(--acc2);"></span> Running
                 {% elif status_val == 'queued' %}
                 <span style="width:8px;height:8px;border-radius:50%;background:var(--warn);"></span> Queued
                 {% else %}
@@ -83,7 +95,7 @@
               <div style="display:inline-flex;align-items:center;gap:8px;">
                 {% if status_val == 'failed' or status_val == 'queued' %}
                 <form method="post" action="/admin/jobs/{{ j.id }}/retry" style="margin:0;">
-                  <button type="submit" class="lf-btn lf-ghost" style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:13px;min-height:44px;">
+                  <button type="submit" class="lf-btn lf-ghost" style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:13px;min-height:40px;">
                     Retry
                   </button>
                 </form>
@@ -91,10 +103,14 @@
 
                 {% if status_val == 'running' or status_val == 'queued' %}
                 <form method="post" action="/admin/jobs/{{ j.id }}/cancel" style="margin:0;">
-                  <button type="submit" class="lf-btn lf-btn-ghost-danger" style="padding:8px 12px;border-radius:10px;font-weight:700;font-size:13px;min-height:44px;">
+                  <button type="submit" class="lf-btn lf-btn-ghost-danger" style="padding:8px 12px;border-radius:10px;font-weight:700;font-size:13px;min-height:40px;">
                     Cancel
                   </button>
                 </form>
+                {% endif %}
+
+                {% if status_val == 'done' %}
+                <span class="mono" style="font-size:12px;color:var(--mut);">Completed</span>
                 {% endif %}
               </div>
             </td>
@@ -103,7 +119,7 @@
           {% else %}
           <tr>
             <td colspan="6" style="padding:48px 20px;text-align:center;color:var(--mut);">
-              No background jobs found.
+              No background jobs found for this filter.
             </td>
           </tr>
           {% endfor %}

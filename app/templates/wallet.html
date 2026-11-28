@@ -13,13 +13,17 @@
     <a href="/billing/portal" class="lf-btn lf-ghost" style="min-height:42px;">Manage plans</a>
   </div>
 
-  <div class="lf-card" style="padding:24px 28px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px;">
+  <div class="lf-card lf-card-static" style="padding:24px 28px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px;">
     <div>
       <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);">Available balance</div>
       <div class="disp" style="font-size:40px;font-weight:700;color:var(--fg);line-height:1.15;">{{ statement.balance }}</div>
       <div style="font-size:13px;color:var(--mut);">credits ready for sourcing</div>
     </div>
-    <a href="#lf-credit-packs" class="lf-btn" style="padding:12px 20px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">Buy credits</a>
+    {% if can_manage_billing %}
+    <a href="#lf-credit-packs" class="lf-btn lf-primary-btn" style="padding:12px 20px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">Buy credits</a>
+    {% else %}
+    <span class="lf-badge">Owner-managed top-ups</span>
+    {% endif %}
   </div>
 
   {% if not billing.configured %}
@@ -34,7 +38,7 @@
   </div>
   {% endif %}
 
-  <div id="lf-credit-packs" class="lf-card" style="padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--surf);">
+  <div id="lf-credit-packs" class="lf-card lf-card-static" style="padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--surf);">
     <h3 style="margin:0 0 16px;font-size:18px;color:var(--fg);">Available credit packs</h3>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;">
       {% for pack in packages %}
@@ -67,7 +71,7 @@
     </div>
   </div>
 
-  <div class="lf-card" style="padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--surf);">
+  <div class="lf-card lf-card-static" style="padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--surf);">
     <h3 style="margin:0 0 14px;font-size:18px;color:var(--fg);">Credit statement</h3>
     <div style="overflow-x:auto;">
       <table class="lf-table" style="width:100%;border-collapse:collapse;font-size:13px;">
@@ -96,7 +100,7 @@
     </div>
   </div>
 
-  <div class="lf-card" style="padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--surf);">
+  <div class="lf-card lf-card-static" style="padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--surf);">
     <h3 style="margin:0 0 14px;font-size:18px;color:var(--fg);">Payment history</h3>
     <div style="overflow-x:auto;">
       <table class="lf-table" style="width:100%;border-collapse:collapse;font-size:13px;">

@@ -8,16 +8,23 @@
 <div class="lf-view" style="display:flex;flex-direction:column;gap:24px;">
 
   <!-- TOP SEARCH FORM CARD -->
-  <div class="lf-card" style="padding:32px;border:1px solid var(--line);border-radius:22px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;max-width:800px;">
+  <div class="lf-card lf-card-static" style="padding:28px 32px;border:1px solid var(--line);border-radius:22px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;max-width:860px;">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
       <div>
         <h2 style="margin:0;font-size:22px;font-weight:700;color:var(--fg);font-family:'Sora',sans-serif;">Find new leads</h2>
         <p style="margin:6px 0 0;font-size:14px;color:var(--mut);line-height:1.5;">Type one natural-language sentence. LeadForge plans sources, dedupes, enriches, and scores each lead.</p>
       </div>
-      <span class="mono" style="font-size:12px;color:var(--acc);font-weight:600;padding:4px 10px;border-radius:8px;background:rgba(200,67,26,0.1);">1 credit = 1 lead</span>
+      <span class="mono" style="font-size:12px;color:var(--acc);font-weight:600;padding:5px 11px;border-radius:8px;background:var(--surf2);border:1px solid var(--line);">1 credit = 1 lead</span>
     </div>
 
-    <form method="post" action="/searches" id="page-search-form" onsubmit="return lfValidatePageSearch(event)" style="margin-top:24px;display:flex;flex-direction:column;gap:18px;">
+    <div class="lf-pill-row" style="margin-top:16px;">
+      <span class="lf-pill-label">Examples:</span>
+      <button type="button" class="lf-pill" onclick="lfPickPageQuery('Fintech founders in Mumbai who need automated reporting')">Fintech founders in Mumbai</button>
+      <button type="button" class="lf-pill" onclick="lfPickPageQuery('B2B SaaS VP of Sales in Bengaluru')">B2B SaaS VP Sales</button>
+      <button type="button" class="lf-pill" onclick="lfPickPageQuery('Healthcare clinic directors in Delhi NCR')">Healthcare directors in Delhi</button>
+    </div>
+
+    <form method="post" action="/searches" id="page-search-form" onsubmit="return lfValidatePageSearch(event)" style="margin-top:20px;display:flex;flex-direction:column;gap:18px;">
       <div>
         <label for="page-q" style="font-size:13px;font-weight:700;color:var(--fg);">Search query <span style="color:var(--acc);">*</span></label>
         <textarea id="page-q" name="query" required rows="3" placeholder="e.g. India fintech startups whose founders do manual reporting, 20 leads"
@@ -32,13 +39,17 @@
         </div>
 
         <div style="flex:1 1 240px;padding:12px 16px;border-radius:12px;background:var(--surf2);border:1px solid var(--line);margin-top:24px;box-sizing:border-box;">
-          <div style="font-size:12px;color:var(--mut);font-weight:600;">Reserved credits required</div>
+          <div style="font-size:12px;color:var(--mut);font-weight:600;">Reserved credits required (available: <span class="mono">{{ credits }}</span>)</div>
           <div id="page-reserved-text" class="mono" style="font-size:18px;font-weight:700;color:var(--fg);margin-top:2px;">10 credits</div>
         </div>
       </div>
 
-      <div style="display:flex;justify-content:flex-end;margin-top:8px;">
-        <button type="submit" id="page-search-submit" class="lf-btn" style="padding:12px 28px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:15px;min-height:44px;">
+      <div id="page-credit-warning" style="display:{{ 'block' if (credits|default(0)) < 10 else 'none' }};padding:12px 16px;border-radius:12px;background:var(--surf2);border:1px solid var(--warn);font-size:13px;color:var(--fg);">
+        Your workspace has <strong class="mono">{{ credits }}</strong> credit{{ '' if credits == 1 else 's' }} available. Lower the target count or <a href="/billing/wallet" class="lf-link" style="color:var(--acc);font-weight:700;">top up your wallet &rarr;</a>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;margin-top:4px;">
+        <button type="submit" id="page-search-submit" class="lf-btn lf-primary-btn" style="padding:12px 28px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:15px;min-height:44px;">
           Launch search job
         </button>
       </div>
@@ -46,8 +57,8 @@
   </div>
 
   <!-- SAVED SEARCHES & PAST JOBS -->
-  <div class="lf-card" style="border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;overflow:hidden;">
-    <div style="padding:20px 24px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;">
+  <div class="lf-card lf-card-static" style="border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;overflow:hidden;">
+    <div style="padding:20px 24px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
       <div>
         <h3 style="margin:0;font-size:18px;font-weight:700;color:var(--fg);">Search history</h3>
         <div style="font-size:13px;color:var(--mut);margin-top:2px;">Queries executed and scheduled for your organization</div>
@@ -56,20 +67,22 @@
 
     {% if searches %}
     <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;">
-      <table style="width:100%;border-collapse:collapse;text-align:left;font-size:14px;">
+      <table style="width:100%;min-width:680px;border-collapse:collapse;text-align:left;font-size:14px;">
         <thead>
           <tr style="background:var(--surf2);border-bottom:1px solid var(--line);">
             <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Search Query</th>
-            <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Recurring</th>
-            <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Jobs</th>
+            <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Mode</th>
+            <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Latest Status</th>
             <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Created</th>
             <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;text-align:right;">Latest Run</th>
           </tr>
         </thead>
         <tbody>
           {% for s in searches %}
+          {% set latest_j = s.jobs[0] if s.jobs and s.jobs|length > 0 else None %}
+          {% set latest_st = (latest_j.status.value|default(latest_j.status))|string if latest_j else '' %}
           <tr class="lf-row" style="border-bottom:1px solid var(--line);">
-            <td style="padding:14px 18px;color:var(--fg);font-weight:600;max-width:360px;">
+            <td style="padding:14px 18px;color:var(--fg);font-weight:600;max-width:380px;">
               {{ s.query }}
             </td>
             <td style="padding:14px 18px;">
@@ -79,14 +92,23 @@
                 <span class="mono" style="font-size:12px;color:var(--mut);">One-shot</span>
               {% endif %}
             </td>
-            <td class="mono" style="padding:14px 18px;color:var(--fg);font-weight:600;">
-              {{ s.jobs|length if s.jobs else 1 }} job{{ 's' if (s.jobs|length if s.jobs else 1) != 1 else '' }}
+            <td style="padding:14px 18px;">
+              {% if latest_st == 'done' %}
+                {{ badge("Done", kind="ok") }}
+              {% elif latest_st == 'running' %}
+                <span class="lf-badge"><span class="dot lf-dot" style="background:var(--acc2);"></span><span>Running</span></span>
+              {% elif latest_st == 'failed' %}
+                {{ badge("Failed", kind="bad") }}
+              {% elif latest_j %}
+                {{ badge("Queued", kind="warn") }}
+              {% else %}
+                <span class="mono" style="font-size:12px;color:var(--mut);">—</span>
+              {% endif %}
             </td>
-            <td class="mono" style="padding:14px 18px;font-size:13px;color:var(--mut);">
+            <td class="mono" style="padding:14px 18px;font-size:13px;color:var(--mut);white-space:nowrap;">
               {{ s.created_at.strftime('%d %b, %H:%M') if s.created_at else '-' }}
             </td>
-            <td style="padding:14px 18px;text-align:right;">
-              {% set latest_j = s.jobs[0] if s.jobs and s.jobs|length > 0 else None %}
+            <td style="padding:14px 18px;text-align:right;white-space:nowrap;">
               {% if latest_j %}
               <a href="/jobs/{{ latest_j.id }}" class="lf-link" style="color:var(--acc);font-weight:700;font-size:13px;">View Job #{{ latest_j.id }} &rarr;</a>
               {% else %}
@@ -110,12 +132,19 @@
 
 <script>
   var lfCreditsAvail = {{ credits if credits is defined and credits is not none else 10 }};
+  function lfPickPageQuery(txt) {
+    var q = document.getElementById('page-q');
+    if (q) { q.value = txt; q.focus(); }
+  }
   function lfUpdatePageReserved(val) {
     var count = parseInt(val, 10) || 0;
     var el = document.getElementById('page-reserved-text');
     if (el) el.textContent = count + ' credit' + (count === 1 ? '' : 's');
+    var over = count > lfCreditsAvail || count < 1;
     var submit = document.getElementById('page-search-submit');
-    if (submit) submit.disabled = count > lfCreditsAvail;
+    if (submit) submit.disabled = over;
+    var warn = document.getElementById('page-credit-warning');
+    if (warn) warn.style.display = count > lfCreditsAvail ? 'block' : 'none';
   }
 
   function lfValidatePageSearch(e) {
@@ -128,5 +157,7 @@
     }
     return true;
   }
+
+  lfUpdatePageReserved(document.getElementById('page-tc')?.value || 10);
 </script>
 {% endblock %}

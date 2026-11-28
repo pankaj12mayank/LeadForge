@@ -82,7 +82,7 @@
       order_id: {{ payment.provider_order_id|tojson }},
       prefill: { name: {{ (user.name or '')|tojson }}, email: {{ (user.email or '')|tojson }} },
       notes: { package_code: {{ package.code|tojson }}, credits: String({{ package.credits|int }}) },
-      theme: { color: '#6C5CE7' },
+      theme: { color: '#C8431A' },
       handler: function (response) {
         document.getElementById('lf-razorpay-payment-id').value = response.razorpay_payment_id || '';
         document.getElementById('lf-razorpay-signature').value = response.razorpay_signature || '';

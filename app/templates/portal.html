@@ -5,48 +5,59 @@
 {% block title %}Billing &amp; Plan — LeadForge{% endblock %}
 
 {% block content %}
-<div class="lf-view" style="display:flex;flex-direction:column;gap:24px;max-width:1000px;">
+<div class="lf-view" style="display:flex;flex-direction:column;gap:24px;max-width:1040px;">
+
+  {% set sub_status_val = (sub.status.value|default(sub.status)) if sub and sub.status else '' %}
 
   <!-- CURRENT PLAN STATUS BANNER -->
-  <div class="lf-card" style="padding:28px 32px;border:1px solid var(--line);border-radius:22px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:20px;">
+  <div class="lf-card lf-card-static" style="padding:26px 30px;border:1px solid var(--line);border-radius:22px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:20px;">
     <div>
       <div style="font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:0.04em;">Active Plan</div>
-      <div style="display:flex;align-items:center;gap:12px;margin-top:4px;">
+      <div style="display:flex;align-items:center;gap:12px;margin-top:4px;flex-wrap:wrap;">
         <h2 style="margin:0;font-size:26px;font-weight:700;color:var(--fg);font-family:'Sora',sans-serif;">
           {{ plan.name if plan else 'Starter Trial' }}
         </h2>
-        {% if sub and sub.status == 'active' %}
+        {% if sub_status_val == 'active' %}
           {{ badge("Active Subscription", kind="ok") }}
-        {% elif sub and sub.status == 'trialing' %}
+        {% elif sub_status_val == 'trialing' %}
           {{ badge("Free Trial", kind="warn") }}
         {% else %}
           {{ badge("No Active Subscription", kind="bad") }}
         {% endif %}
       </div>
-      <div style="margin-top:6px;font-size:14px;color:var(--mut);">
+      <div style="margin-top:8px;font-size:14px;color:var(--mut);">
         Current credit balance: <span class="mono" style="font-weight:700;color:var(--fg);">{{ credits }}</span> credits remaining
       </div>
       {% if sub and sub.razorpay_subscription_id %}
       <div class="mono" style="margin-top:6px;font-size:12px;color:var(--mut);">
-        Razorpay ID: {{ sub.razorpay_subscription_id }} (Mode: {{ mode }})
+        Subscription ID: {{ sub.razorpay_subscription_id }} (Mode: {{ mode }})
       </div>
       {% endif %}
     </div>
 
-    <div>
-      <button type="button" onclick="lfOpenSearchModal()" class="lf-btn" style="padding:12px 22px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <a href="/billing/wallet" class="lf-btn lf-btn-secondary" style="padding:12px 18px;border-radius:12px;font-weight:700;font-size:14px;min-height:44px;text-decoration:none;">
+        Credit wallet &amp; top-ups
+      </a>
+      <button type="button" onclick="lfOpenSearchModal()" class="lf-btn lf-primary-btn" style="padding:12px 22px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
         Use credits
       </button>
     </div>
   </div>
 
+  {% if not (can_manage_billing|default(false)) %}
+  <div class="lf-card lf-card-static" style="padding:16px 20px;border:1px solid var(--line);border-left:4px solid var(--acc2);border-radius:16px;background:var(--surf);font-size:13px;color:var(--mut);line-height:1.55;">
+    <strong style="color:var(--fg);">Owner-managed billing:</strong> You can view your organization's active plan and credit balance. Only the workspace owner can switch plans or purchase credit packs.
+  </div>
+  {% endif %}
+
   <!-- PLAN CARDS GRID -->
   <div>
     <h3 style="margin:0 0 16px;font-size:18px;font-weight:700;color:var(--fg);font-family:'Sora',sans-serif;">Available plans</h3>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px;">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:22px;">
       {% set plan_list = plans or [] %}
       {% if not plan_list %}
-      <div class="lf-card" style="padding:28px;border:1px solid var(--line);border-radius:18px;background:var(--surf);color:var(--mut);font-size:14px;">
+      <div class="lf-card lf-card-static" style="padding:28px;border:1px solid var(--line);border-radius:18px;background:var(--surf);color:var(--mut);font-size:14px;">
         No plans are configured yet. The system owner can add them in the admin panel.
       </div>
       {% endif %}
@@ -54,15 +65,17 @@
       {% for p in plan_list %}
       {% set is_current = (plan and plan.code == p.code) %}
       {% set is_pro = (p.code == 'pro') %}
-      <div class="lf-card" style="padding:32px;border:1px solid {{ 'var(--acc)' if is_current else 'var(--line)' }};border-radius:24px;background:var(--surf);box-shadow:{{ 'var(--shadow-h)' if is_current else 'var(--shadow)' }};display:flex;flex-direction:column;justify-content:space-between;gap:24px;position:relative;">
+      <div class="lf-card" style="padding:30px;border:1px solid {{ 'var(--acc)' if is_current else 'var(--line)' }};border-radius:24px;background:var(--surf);box-shadow:{{ 'var(--shadow-h)' if is_current else 'var(--shadow)' }};display:flex;flex-direction:column;justify-content:space-between;gap:24px;position:relative;">
         {% if is_current %}
-        <span style="position:absolute;top:18px;right:18px;padding:4px 10px;border-radius:999px;background:var(--acc);color:var(--accfg);font-size:12px;font-weight:700;">CURRENT PLAN</span>
+        <span style="position:absolute;top:18px;right:18px;padding:4px 10px;border-radius:999px;background:var(--acc);color:var(--accfg);font-size:11px;font-weight:700;">CURRENT PLAN</span>
+        {% elif is_pro %}
+        <span style="position:absolute;top:18px;right:18px;padding:4px 10px;border-radius:999px;background:var(--surf2);color:var(--acc);border:1px solid var(--line);font-size:11px;font-weight:700;">POPULAR</span>
         {% endif %}
 
         <div>
-          <h3 style="font-size:22px;margin:0;font-weight:700;color:var(--fg);">{{ p.name }}</h3>
+          <h3 style="font-size:22px;margin:0;font-weight:700;color:var(--fg);padding-right:100px;">{{ p.name }}</h3>
           <div style="display:flex;align-items:baseline;gap:6px;margin-top:14px;">
-            <span class="disp" style="font-size:36px;font-weight:700;color:var(--fg);">&#8377;{{ p.price_inr }}</span>
+            <span class="disp" style="font-size:36px;font-weight:700;color:var(--fg);">&#8377;{{ '{:,}'.format(p.price_inr) }}</span>
             <span style="font-size:14px;color:var(--mut);">/ month</span>
           </div>
 
@@ -73,10 +86,10 @@
           {% set f = p.features or {} %}
           <ul style="margin:20px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;font-size:14px;color:var(--mut);">
             <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Multi-source lead discovery</li>
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Dedupe, enrichment &amp; fit scoring</li>
+            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> {{ 'Explainable AI fit scoring' if f.scoring == 'full' else 'Dedupe, enrichment & fit scoring' }}</li>
             <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> CSV &amp; Excel exports</li>
-            {% if f.openers %}<li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> AI outreach openers</li>{% endif %}
-            {% if f.api %}<li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> REST API access</li>{% endif %}
+            {% if f.opener or f.openers %}<li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> AI outreach openers</li>{% endif %}
+            {% if f.api_access or f.api %}<li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> REST API access</li>{% endif %}
             {% if f.saved_searches or is_pro %}<li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Saved recurring searches</li>{% endif %}
             <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Up to {{ p.seats }} team seat{{ 's' if p.seats != 1 else '' }}</li>
           </ul>
@@ -84,14 +97,14 @@
 
         <div>
           {% if is_current %}
-          <button disabled class="lf-btn" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--mut);font-weight:700;font-size:14px;min-height:44px;cursor:default;">
+          <button type="button" disabled class="lf-btn" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--mut);font-weight:700;font-size:14px;min-height:44px;cursor:default;">
             Active on this plan
           </button>
           {% else %}
           {% if can_manage_billing|default(false) %}
-          <form method="post" action="/billing/subscribe">
+          <form method="post" action="/billing/subscribe" style="margin:0;">
             <input type="hidden" name="plan_code" value="{{ p.code }}">
-            <button type="submit" class="lf-btn" style="width:100%;padding:12px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
+            <button type="submit" class="lf-btn lf-primary-btn" style="width:100%;padding:12px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
               Switch to {{ p.name }}
             </button>
           </form>

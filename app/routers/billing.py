@@ -104,6 +104,7 @@ def billing_portal(
         razorpay_key=billing.public_key,
         mode=billing.mode,
         can_manage_billing=can_manage_billing(user, membership),
+        membership=membership,
         user=user,
     )
 
@@ -124,6 +125,13 @@ def wallet_page(
     ).order_by(CreditPackage.sort_order, CreditPackage.id).all()
     billing = payments_service.billing_config(db)
     gateways = payments_service.configured_gateways(db)
+    sub = (
+        db.query(Subscription)
+        .filter(Subscription.org_id == org_id)
+        .order_by(Subscription.created_at.desc())
+        .first()
+    )
+    plan = db.get(Plan, sub.plan_id) if sub else None
     return _render(
         request,
         "wallet.html",
@@ -135,6 +143,10 @@ def wallet_page(
         billing=billing,
         gateways=gateways,
         can_manage_billing=can_manage_billing(user, membership),
+        credits=statement["balance"],
+        sub=sub,
+        plan=plan,
+        membership=membership,
         settings=settings,
         user=user,
     )
@@ -146,6 +158,7 @@ def credit_checkout(
     package_id: int = Form(...),
     gateway: str = Form(""),
     user=Depends(require_tenant_owner),
+    membership=Depends(current_membership),
     org_id: int = Depends(current_org_id),
     db: Session = Depends(get_db),
 ):
@@ -165,6 +178,14 @@ def credit_checkout(
         return redirect_with_toast("/billing/wallet", str(exc), "bad", "Checkout failed")
 
     billing = payments_service.billing_config(db, provider_key=payment.provider)
+    sub = (
+        db.query(Subscription)
+        .filter(Subscription.org_id == org_id)
+        .order_by(Subscription.created_at.desc())
+        .first()
+    )
+    plan = db.get(Plan, sub.plan_id) if sub else None
+    credits = wallet_service.get_credits(org_id, db)
     return _render(
         request,
         "checkout.html",
@@ -176,6 +197,10 @@ def credit_checkout(
         key_id=billing.public_key,
         amount_paise=int(package.price_inr) * 100,
         mode=billing.mode,
+        credits=credits,
+        sub=sub,
+        plan=plan,
+        membership=membership,
         settings=settings,
         user=user,
     )

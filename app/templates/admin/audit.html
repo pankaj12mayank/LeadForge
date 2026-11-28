@@ -6,7 +6,7 @@
 {% block content %}
 <div class="lf-view" style="display:flex;flex-direction:column;gap:20px;">
 
-  <div class="lf-card" style="border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);overflow:hidden;">
+  <div class="lf-card lf-card-static" style="border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);overflow:hidden;">
 
     <!-- FILTER + CLEAR TOOLBAR -->
     <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:18px 20px;border-bottom:1px solid var(--line);">
@@ -22,7 +22,10 @@
           <option value="{{ a }}" {{ 'selected' if action_filter|default('') == a else '' }}>{{ a }}</option>
           {% endfor %}
         </select>
-        <button type="submit" class="lf-btn lf-ghost" style="min-height:42px;padding:8px 14px;">Filter</button>
+        <button type="submit" class="lf-btn lf-ghost" style="min-height:42px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;">Filter</button>
+        {% if q or action_filter %}
+        <a href="/admin/audit" class="lf-btn lf-ghost" style="min-height:42px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;color:var(--mut);text-decoration:none;font-size:13px;">Clear</a>
+        {% endif %}
       </form>
 
       <div style="display:flex;flex-wrap:wrap;gap:8px;">

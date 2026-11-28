@@ -58,22 +58,25 @@
     <button type="button" class="lf-ws-pill lf-pay-tab" data-pay-tab="webhooks" style="cursor:pointer;">Webhook events</button>
   </div>
 
-  <div data-pay-panel="transactions" class="lf-card" style="border:1px solid var(--line);border-radius:18px;background:var(--surf);overflow:hidden;">
+  <div data-pay-panel="transactions" class="lf-card lf-card-static" style="border:1px solid var(--line);border-radius:18px;background:var(--surf);overflow:hidden;">
     <div style="padding:18px 20px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;">
       <div>
         <h2 style="margin:0;font-size:18px;color:var(--fg);">Transactions</h2>
         <div style="font-size:12px;color:var(--mut);margin-top:3px;">{{ range_text }} &bull; 10 per page</div>
       </div>
-      <form method="get" action="/admin/payments" style="display:flex;flex-wrap:wrap;gap:8px;margin:0;">
-        <input class="lf-in" name="q" value="{{ q }}" placeholder="Order, payment or organization" style="min-height:38px;padding:8px 12px;">
-        <select class="lf-in" name="status" style="min-height:38px;padding:8px 12px;">
+      <form method="get" action="/admin/payments" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0;">
+        <input class="lf-in" name="q" value="{{ q }}" placeholder="Order, payment or organization" style="width:220px;min-height:38px;padding:8px 12px;">
+        <select class="lf-in" name="status" style="width:auto;min-height:38px;padding:8px 12px;">
           <option value="all" {{ 'selected' if status_filter == 'all' else '' }}>All statuses</option>
           <option value="captured" {{ 'selected' if status_filter == 'captured' else '' }}>Captured</option>
           <option value="failed" {{ 'selected' if status_filter == 'failed' else '' }}>Failed</option>
           <option value="refunded" {{ 'selected' if status_filter == 'refunded' else '' }}>Refunded</option>
           <option value="created" {{ 'selected' if status_filter == 'created' else '' }}>Created</option>
         </select>
-        <button type="submit" class="lf-btn lf-ghost" style="min-height:38px;">Filter</button>
+        <button type="submit" class="lf-btn lf-ghost" style="min-height:38px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;">Filter</button>
+        {% if q or (status_filter and status_filter != 'all') %}
+        <a href="/admin/payments" class="lf-btn lf-ghost" style="min-height:38px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;color:var(--mut);text-decoration:none;font-size:13px;">Clear</a>
+        {% endif %}
       </form>
     </div>
 
@@ -106,7 +109,7 @@
     </div>
   </div>
 
-  <div data-pay-panel="packages" class="lf-card lf-ws-card" hidden>
+  <div data-pay-panel="packages" class="lf-card lf-card-static lf-ws-card" hidden>
     <div class="lf-ws-section-title">
       <h3>Credit packages</h3>
       <span>Prices shown on the wallet top-up page.</span>
@@ -131,7 +134,7 @@
     </div>
   </div>
 
-  <div data-pay-panel="webhooks" class="lf-card lf-ws-card" hidden>
+  <div data-pay-panel="webhooks" class="lf-card lf-card-static lf-ws-card" hidden>
     <div class="lf-ws-section-title">
       <h3>Recent webhook events</h3>
       <span>Duplicate event IDs are ignored automatically.</span>

@@ -7,46 +7,53 @@
 <div id="users-table-container" class="lf-view" hx-select="#users-table-container" style="display:flex;flex-direction:column;gap:20px;">
 
   <!-- SEARCH & FILTER TOOLBAR -->
-  <div class="lf-card" style="border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);overflow:hidden;">
-    
+  <div class="lf-card lf-card-static" style="border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);overflow:hidden;">
+
     <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:18px 20px;border-bottom:1px solid var(--line);">
-      
+
       <!-- Search Input -->
       <div style="position:relative;flex:1 1 240px;min-width:0;">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--mut)" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:14px;top:13px;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--mut)" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:14px;top:13px;pointer-events:none;">
           <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5"></path>
         </svg>
-        <label for="uq" style="position:absolute;left:-9999px;">Search name or email</label>
-        <input id="uq" class="lf-in" name="q" value="{{ q }}"
+        <label for="uq" class="sr-only">Search name or email</label>
+        <input id="uq" class="lf-in" type="search" name="q" value="{{ q }}"
                hx-get="/admin/users"
                hx-trigger="input changed delay:350ms, search"
                hx-target="#users-table-container"
                hx-push-url="true"
                hx-include="[name='plan_filter']"
-               placeholder="Search name, email, or organization"
+               placeholder="Search name or email…"
                style="width:100%;box-sizing:border-box;padding:11px 14px 11px 42px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;min-height:44px;">
+        <input type="hidden" name="plan_filter" value="{{ plan_filter or 'all' }}">
       </div>
 
       <!-- Plan Filter Dropdown -->
       <div class="lf-dropdown-wrapper" style="position:relative;">
-        <button class="lf-btn lf-ghost lf-dropdown-toggle" onclick="lfToggleDropdown('admin-plan-dropdown', event)" aria-haspopup="listbox" aria-expanded="false" aria-controls="admin-plan-dropdown" style="display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:14px;min-height:44px;">
+        <button type="button" class="lf-btn lf-ghost lf-dropdown-toggle" onclick="lfToggleDropdown('admin-plan-dropdown', event)" aria-haspopup="listbox" aria-expanded="false" aria-controls="admin-plan-dropdown" style="display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:14px;min-height:44px;">
           <span>Plan: {{ plan_filter|title if plan_filter and plan_filter != 'all' else 'All' }}</span>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
         </button>
 
         <div id="admin-plan-dropdown" class="lf-dropdown-menu" role="listbox" aria-label="Filter by plan">
-          <a href="/admin/users?q={{ q }}&plan_filter=all" hx-get="/admin/users?q={{ q }}&plan_filter=all" hx-target="#users-table-container" hx-push-url="true" class="lf-row lf-dropdown-item" role="option" aria-selected="true" style="display:flex;width:100%;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:999px;color:var(--fg);font-size:14px;font-weight:600;min-height:40px;box-sizing:border-box;text-decoration:none;">
+          <a href="/admin/users?q={{ q }}&plan_filter=all" hx-get="/admin/users?q={{ q }}&plan_filter=all" hx-target="#users-table-container" hx-push-url="true" class="lf-row lf-dropdown-item" role="option" aria-selected="{{ 'true' if plan_filter == 'all' or not plan_filter else 'false' }}" style="display:flex;width:100%;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:9px;color:var(--fg);font-size:14px;font-weight:600;min-height:40px;box-sizing:border-box;text-decoration:none;">
             <span>All Plans</span>
-            {% if plan_filter == 'all' or not plan_filter %}<span style="color:var(--acc);font-size:12px;">✓</span>{% endif %}
+            {% if plan_filter == 'all' or not plan_filter %}<span style="color:var(--acc);font-size:12px;">&#10003;</span>{% endif %}
           </a>
           {% for p in plans %}
           <a href="/admin/users?q={{ q }}&plan_filter={{ p.name|lower }}" hx-get="/admin/users?q={{ q }}&plan_filter={{ p.name|lower }}" hx-target="#users-table-container" hx-push-url="true" class="lf-row lf-dropdown-item" role="option" aria-selected="{{ 'true' if plan_filter == p.name|lower else 'false' }}" style="display:flex;width:100%;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:9px;color:var(--fg);font-size:14px;font-weight:600;min-height:40px;box-sizing:border-box;text-decoration:none;">
             <span>{{ p.name }}</span>
-            {% if plan_filter == p.name|lower %}<span style="color:var(--acc);font-size:12px;">✓</span>{% endif %}
+            {% if plan_filter == p.name|lower %}<span style="color:var(--acc);font-size:12px;">&#10003;</span>{% endif %}
           </a>
           {% endfor %}
         </div>
       </div>
+
+      {% if q or (plan_filter and plan_filter != 'all') %}
+      <a href="/admin/users" hx-get="/admin/users" hx-target="#users-table-container" hx-push-url="true" class="lf-btn lf-ghost" style="padding:10px 14px;border:1px solid var(--line);border-radius:12px;font-size:13px;font-weight:700;min-height:44px;color:var(--mut);text-decoration:none;">
+        Clear
+      </a>
+      {% endif %}
 
     </div>
 
@@ -54,7 +61,7 @@
     <div style="overflow-x:auto;">
       <table style="width:100%;min-width:820px;border-collapse:collapse;font-size:14px;">
         <thead>
-          <tr style="text-align:left;color:var(--mut);font-size:12px;letter-spacing:.04em;border-bottom:1px solid var(--line);">
+          <tr style="text-align:left;color:var(--mut);font-size:12px;letter-spacing:.04em;background:var(--surf2);border-bottom:1px solid var(--line);">
             <th style="padding:14px 20px;">USER / ORG</th>
             <th style="padding:14px 10px;">EMAIL / ROLE</th>
             <th style="padding:14px 10px;">PLAN</th>
@@ -69,15 +76,17 @@
           {% set primary_org = memberships[0].org if memberships else none %}
           {% set credits = org_credits.get(primary_org.id, 0) if primary_org else 0 %}
           {% set plan_name = org_plan.get(primary_org.id, 'trial') if primary_org else 'trial' %}
+          {% set sys_role = (u.role.value|default(u.role)|replace('_',' '))|title if u.role else 'User' %}
+          {% set ws_role = ((memberships[0].role.value|default(memberships[0].role))|title) if memberships else 'No workspace' %}
           <tr class="lf-row" style="border-top:1px solid var(--line);">
-            
+
             <!-- User / Org -->
             <td style="padding:12px 20px;">
               <div style="display:flex;align-items:center;gap:12px;">
-                <div class="disp" style="width:38px;height:38px;border-radius:10px;background:var(--surf2);display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--acc);font-size:16px;">
+                <div class="disp" style="width:38px;height:38px;border-radius:10px;background:var(--surf2);display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--acc);font-size:16px;flex:none;">
                   {{ (u.name or u.email)[0]|upper }}
                 </div>
-                <div>
+                <div style="min-width:0;">
                   <div style="font-weight:700;color:var(--fg);">{{ u.name or u.email.split('@')[0] }}</div>
                   <div style="font-size:12px;color:var(--mut);margin-top:2px;">{{ primary_org.name if primary_org else 'No org' }}</div>
                 </div>
@@ -88,15 +97,19 @@
             <td style="padding:12px 10px;">
               <div style="font-weight:600;color:var(--fg);">{{ u.email }}</div>
               <div style="font-size:12px;color:var(--mut);margin-top:2px;">
-                {{ (u.role.value|default(u.role)|replace('_',' '))|title if u.role else 'User' }}
-                &bull; {{ memberships[0].role|title if memberships else 'No workspace' }}
+                {{ sys_role }} &bull; {{ ws_role }}
               </div>
             </td>
 
             <!-- Plan -->
             <td style="padding:12px 10px;">
               {% if primary_org %}
-              <button class="lf-btn lf-ghost" onclick="openChangePlanModal('{{ primary_org.id }}', '{{ primary_org.name }}', '{{ plan_name }}')" title="Change plan" style="padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:13px;min-height:36px;">
+              <button type="button" class="lf-btn lf-ghost"
+                      data-org-id="{{ primary_org.id }}"
+                      data-org-name="{{ primary_org.name|e }}"
+                      data-plan-name="{{ plan_name|e }}"
+                      onclick="openChangePlanModal(this)" title="Change plan"
+                      style="padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:13px;min-height:36px;">
                 {{ plan_name|capitalize }}
               </button>
               {% else %}
@@ -121,13 +134,17 @@
             <td style="padding:12px 20px 12px 10px;text-align:right;white-space:nowrap;">
               <div style="display:inline-flex;align-items:center;gap:8px;">
                 {% if primary_org %}
-                <button type="button" class="lf-btn lf-ghost" onclick="openGrantCreditsModal('{{ primary_org.id }}', '{{ primary_org.name }}')" style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:13px;min-height:44px;">
+                <button type="button" class="lf-btn lf-ghost"
+                        data-org-id="{{ primary_org.id }}"
+                        data-org-name="{{ primary_org.name|e }}"
+                        onclick="openGrantCreditsModal(this)"
+                        style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:13px;min-height:40px;">
                   Grant credits
                 </button>
                 {% endif %}
 
                 <form method="post" action="/admin/users/{{ u.id }}/toggle" style="margin:0;">
-                  <button type="submit" class="lf-btn lf-ghost" style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:transparent;color:{{ 'var(--bad)' if u.is_active else 'var(--ok)' }};font-weight:700;font-size:13px;min-height:44px;">
+                  <button type="submit" class="lf-btn lf-ghost" style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:transparent;color:{{ 'var(--bad)' if u.is_active else 'var(--ok)' }};font-weight:700;font-size:13px;min-height:40px;">
                     {{ 'Suspend' if u.is_active else 'Activate' }}
                   </button>
                 </form>
@@ -155,15 +172,15 @@
 </div>
 
 <!-- GRANT CREDITS MODAL -->
-<div id="grant-credits-modal" class="lf-ov" style="display:none;position:fixed;inset:0;z-index:100;background:rgba(8,10,14,.65);backdrop-filter:blur(4px);align-items:center;justify-content:center;padding:20px;">
-  <div class="lf-modal-card" role="dialog" aria-modal="true" aria-labelledby="gc-modal-title" style="max-width:440px;" onclick="event.stopPropagation()">
-    
+<div id="grant-credits-modal" class="lf-modal lf-local-modal" hidden>
+  <div class="lf-modal-backdrop" onclick="closeAdminUserModal('grant-credits-modal')"></div>
+  <div class="lf-modal-card" role="dialog" aria-modal="true" aria-labelledby="gc-modal-title" style="max-width:440px;">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;">
       <div>
         <h3 id="gc-modal-title" style="font-size:22px;margin:0;font-weight:700;color:var(--fg);font-family:Sora;">Grant credits</h3>
         <p style="margin:8px 0 0;font-size:13px;color:var(--mut);">Org: <b id="gc-org-display" style="color:var(--fg);">Organization</b></p>
       </div>
-      <button type="button" class="lf-btn lf-ghost" onclick="lfCloseModal('grant-credits-modal')" aria-label="Close dialog" style="width:36px;height:36px;border-radius:10px;border:1px solid var(--line);color:var(--mut);display:flex;align-items:center;justify-content:center;">
+      <button type="button" class="lf-btn lf-ghost" onclick="closeAdminUserModal('grant-credits-modal')" aria-label="Close dialog" style="width:36px;height:36px;border-radius:10px;border:1px solid var(--line);color:var(--mut);display:flex;align-items:center;justify-content:center;">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12"></path></svg>
       </button>
     </div>
@@ -182,28 +199,27 @@
       </div>
 
       <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:24px;">
-        <button type="button" class="lf-btn lf-ghost" onclick="lfCloseModal('grant-credits-modal')" style="padding:10px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:14px;min-height:44px;">
+        <button type="button" class="lf-btn lf-ghost" onclick="closeAdminUserModal('grant-credits-modal')" style="padding:10px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:14px;min-height:44px;">
           Cancel
         </button>
-        <button type="submit" class="lf-btn" onclick="lfCloseModal('grant-credits-modal')" style="padding:10px 20px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
+        <button type="submit" class="lf-btn lf-primary-btn" style="padding:10px 20px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
           Grant credits
         </button>
       </div>
     </form>
-
   </div>
 </div>
 
 <!-- CHANGE PLAN MODAL -->
-<div id="change-plan-modal" class="lf-ov" style="display:none;position:fixed;inset:0;z-index:100;background:rgba(8,10,14,.65);backdrop-filter:blur(4px);align-items:center;justify-content:center;padding:20px;">
-  <div class="lf-modal-card" role="dialog" aria-modal="true" aria-labelledby="cp-modal-title" style="max-width:440px;" onclick="event.stopPropagation()">
-    
+<div id="change-plan-modal" class="lf-modal lf-local-modal" hidden>
+  <div class="lf-modal-backdrop" onclick="closeAdminUserModal('change-plan-modal')"></div>
+  <div class="lf-modal-card" role="dialog" aria-modal="true" aria-labelledby="cp-modal-title" style="max-width:440px;">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;">
       <div>
         <h3 id="cp-modal-title" style="font-size:22px;margin:0;font-weight:700;color:var(--fg);font-family:Sora;">Change plan</h3>
         <p style="margin:8px 0 0;font-size:13px;color:var(--mut);">Org: <b id="cp-org-display" style="color:var(--fg);">Organization</b></p>
       </div>
-      <button type="button" class="lf-btn lf-ghost" onclick="lfCloseModal('change-plan-modal')" aria-label="Close dialog" style="width:36px;height:36px;border-radius:10px;border:1px solid var(--line);color:var(--mut);display:flex;align-items:center;justify-content:center;">
+      <button type="button" class="lf-btn lf-ghost" onclick="closeAdminUserModal('change-plan-modal')" aria-label="Close dialog" style="width:36px;height:36px;border-radius:10px;border:1px solid var(--line);color:var(--mut);display:flex;align-items:center;justify-content:center;">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12"></path></svg>
       </button>
     </div>
@@ -219,42 +235,57 @@
       </div>
 
       <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:24px;">
-        <button type="button" class="lf-btn lf-ghost" onclick="lfCloseModal('change-plan-modal')" style="padding:10px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:14px;min-height:44px;">
+        <button type="button" class="lf-btn lf-ghost" onclick="closeAdminUserModal('change-plan-modal')" style="padding:10px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:14px;min-height:44px;">
           Cancel
         </button>
-        <button type="submit" class="lf-btn" onclick="lfCloseModal('change-plan-modal')" style="padding:10px 20px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
+        <button type="submit" class="lf-btn lf-primary-btn" style="padding:10px 20px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
           Update plan
         </button>
       </div>
     </form>
-
   </div>
 </div>
 
 <script>
-function openGrantCreditsModal(orgId, orgName) {
-  document.getElementById('gc-org-display').textContent = orgName || ('Org #' + orgId);
-  const form = document.getElementById('gc-form');
-  const actionUrl = '/admin/orgs/' + orgId + '/credits';
-  form.action = actionUrl;
-  lfOpenModal('grant-credits-modal');
+function closeAdminUserModal(id) {
+  var el = document.getElementById(id);
+  if (el) el.hidden = true;
+  document.body.style.overflow = '';
 }
 
-function openChangePlanModal(orgId, orgName, currentPlan) {
+function openGrantCreditsModal(btn) {
+  var orgId = btn.getAttribute('data-org-id');
+  var orgName = btn.getAttribute('data-org-name');
+  document.getElementById('gc-org-display').textContent = orgName || ('Org #' + orgId);
+  document.getElementById('gc-form').action = '/admin/orgs/' + orgId + '/credits';
+  var el = document.getElementById('grant-credits-modal');
+  if (el) {
+    el.hidden = false;
+    document.body.style.overflow = 'hidden';
+    setTimeout(function() { document.getElementById('gc-amount')?.focus(); }, 20);
+  }
+}
+
+function openChangePlanModal(btn) {
+  var orgId = btn.getAttribute('data-org-id');
+  var orgName = btn.getAttribute('data-org-name');
+  var currentPlan = btn.getAttribute('data-plan-name') || '';
   document.getElementById('cp-org-display').textContent = orgName || ('Org #' + orgId);
-  const sel = document.getElementById('cp-plan-select');
+  var sel = document.getElementById('cp-plan-select');
   if (sel && currentPlan) {
-    for (let i = 0; i < sel.options.length; i++) {
-      if (sel.options[i].value.toLowerCase() === currentPlan.toLowerCase()) {
+    for (var i = 0; i < sel.options.length; i++) {
+      if (sel.options[i].value.toLowerCase() === currentPlan.toLowerCase() || sel.options[i].text.toLowerCase().indexOf(currentPlan.toLowerCase()) === 0) {
         sel.selectedIndex = i;
         break;
       }
     }
   }
-  const form = document.getElementById('cp-form');
-  const actionUrl = '/admin/orgs/' + orgId + '/plan';
-  form.action = actionUrl;
-  lfOpenModal('change-plan-modal');
+  document.getElementById('cp-form').action = '/admin/orgs/' + orgId + '/plan';
+  var el = document.getElementById('change-plan-modal');
+  if (el) {
+    el.hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
 }
 </script>
 {% endblock %}

@@ -6,7 +6,7 @@
 <div class="lf-view lf-workspace lf-workspace-editor" style="display:flex;flex-direction:column;gap:20px;">
 
   <form id="lf-article-form" method="post" action="{{ '/admin/blog/' ~ post.id ~ '/update' if post else '/admin/blog/new' }}"
-        class="lf-card"
+        class="lf-card lf-card-static"
         style="box-sizing:border-box;max-width:100%;padding:clamp(16px,2.2vw,26px);border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:18px;">
 
     <!-- Sticky studio toolbar: writing never pushes the actions to the bottom -->
@@ -20,16 +20,20 @@
         <span id="lf-seo-score" class="lf-badge" style="padding:7px 12px;border-radius:999px;background:var(--surf2);border:1px solid var(--line);color:var(--fg);font-weight:700;font-size:13px;">SEO 0%</span>
         <button type="button" id="lf-preview-toggle" class="lf-btn lf-ghost"
                 hx-post="/admin/blog/preview"
-                hx-include="#blog-title, #blog-excerpt, #blog-body, #blog-cover, #blog-author"
+                hx-include="#blog-title, #blog-excerpt, #blog-body, #blog-cover, #blog-author, #blog-tags"
                 hx-target="#lf-body-preview" hx-swap="innerHTML"
-                style="min-height:40px;padding:8px 13px;font-size:13px;">Preview</button>
+                style="min-height:40px;padding:8px 13px;font-size:13px;border:1px solid var(--line);border-radius:10px;">Preview</button>
         <a href="/admin/blog" class="lf-btn lf-ghost"
            style="padding:8px 13px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-size:13px;font-weight:700;min-height:40px;text-decoration:none;">Back</a>
+        {% if post and post.is_published %}
+        <a href="/blog/{{ post.slug }}" target="_blank" rel="noopener" class="lf-btn lf-ghost"
+           style="padding:8px 13px;border:1px solid var(--line);border-radius:10px;color:var(--acc);font-size:13px;font-weight:700;min-height:40px;text-decoration:none;">Live &nearr;</a>
+        {% endif %}
         <button type="submit" name="publish_action" value="draft" class="lf-btn lf-ghost"
                 style="padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--mut);font-size:13px;font-weight:700;min-height:40px;cursor:pointer;">
           {{ 'Move to draft' if post and post.is_published else 'Save draft' }}
         </button>
-        <button type="submit" name="publish_action" value="publish" class="lf-btn"
+        <button type="submit" name="publish_action" value="publish" class="lf-btn lf-primary-btn"
                 style="padding:9px 16px;border:0;border-radius:10px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:13px;min-height:40px;cursor:pointer;">
           {{ 'Update live article' if post and post.is_published else 'Publish article' }}
         </button>
@@ -65,7 +69,7 @@
         </div>
 
         <div style="border:1px solid var(--line);border-radius:16px;background:var(--bg);overflow:hidden;">
-          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surf2);">
+          <div id="lf-md-toolbar" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surf2);">
             <div style="display:flex;flex-wrap:wrap;gap:6px;" role="toolbar" aria-label="Markdown formatting">
               <button type="button" class="lf-btn lf-ghost lf-md-tool" data-md="heading" title="Heading" style="min-height:34px;padding:6px 10px;font-size:12px;">H2</button>
               <button type="button" class="lf-btn lf-ghost lf-md-tool" data-md="bold" title="Bold" style="min-height:34px;padding:6px 10px;font-size:12px;"><strong>B</strong></button>
@@ -75,21 +79,24 @@
               <button type="button" class="lf-btn lf-ghost lf-md-tool" data-md="quote" title="Quote" style="min-height:34px;padding:6px 10px;font-size:12px;">Quote</button>
               <button type="button" class="lf-btn lf-ghost lf-md-tool" data-md="code" title="Inline code" style="min-height:34px;padding:6px 10px;font-size:12px;">Code</button>
             </div>
+            <span id="lf-editor-mode-label" class="mono" style="font-size:11px;color:var(--mut);font-weight:700;">MARKDOWN EDITOR</span>
           </div>
           <textarea id="blog-body" name="body" class="lf-in mono" rows="18" spellcheck="false"
                     style="width:100%;box-sizing:border-box;border:0;border-radius:0;padding:14px;background:var(--bg);color:var(--fg);font-size:14px;line-height:1.65;resize:vertical;font-family:inherit;"
                     placeholder="## Start with the reader's problem&#10;&#10;Write a clear answer, then support it with a short list or example.">{{ post_body }}</textarea>
-          <div id="lf-body-preview" class="lf-prose" style="display:none;padding:18px;background:var(--surf);border-top:1px solid var(--line);font-size:14px;line-height:1.7;"></div>
+          <div id="lf-body-preview" class="lf-prose" style="display:none;padding:20px;background:var(--surf);font-size:14px;line-height:1.7;"></div>
           <div style="padding:8px 14px;border-top:1px solid var(--line);background:var(--surf2);" class="lf-field-meta">
             <span>Markdown: headings <code>##</code>, lists <code>-</code>, links, quotes and bold are supported. Raw HTML is escaped.</span>
-            <span id="blog-body-count" class="mono">0 words</span>
+            <span id="blog-body-count" class="mono">0 words &bull; ~1 min read</span>
           </div>
         </div>
 
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:16px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:16px;align-items:start;">
           <div style="display:flex;flex-direction:column;gap:6px;">
             <label for="blog-cover" style="font-size:13px;font-weight:700;color:var(--fg);">Cover image URL</label>
             <input id="blog-cover" name="cover_url" type="text" class="lf-in" value="{{ post.cover_url or '' if post else '' }}" placeholder="https://...">
+            <img id="blog-cover-thumb" src="{{ post.cover_url or '' if post else '' }}" alt="Cover preview"
+                 style="{{ 'display:block;' if post and post.cover_url else 'display:none;' }}margin-top:6px;width:100%;max-height:150px;object-fit:cover;border-radius:12px;border:1px solid var(--line);">
           </div>
           <div style="display:flex;flex-direction:column;gap:6px;">
             <label for="blog-tags" style="font-size:13px;font-weight:700;color:var(--fg);">Tags</label>
@@ -170,6 +177,8 @@
   var slug = $('blog-slug');
   var excerpt = $('blog-excerpt');
   var body = $('blog-body');
+  var cover = $('blog-cover');
+  var coverThumb = $('blog-cover-thumb');
   var metaTitle = $('blog-meta-title');
   var metaDesc = $('blog-meta-desc');
   var tags = $('blog-tags');
@@ -190,13 +199,27 @@
     $('seo-preview-desc').textContent = metaDesc.value || excerpt.value || 'Your summary will appear here.';
   }
 
+  function updateCoverPreview() {
+    if (!cover || !coverThumb) return;
+    var url = (cover.value || '').trim();
+    if (!url) {
+      coverThumb.style.display = 'none';
+      coverThumb.removeAttribute('src');
+      return;
+    }
+    coverThumb.onerror = function () { coverThumb.style.display = 'none'; };
+    coverThumb.onload = function () { coverThumb.style.display = 'block'; };
+    coverThumb.src = url;
+  }
+
   function updateSeo() {
     setCount('blog-title-count', title.value, 60);
     setCount('blog-excerpt-count', excerpt.value, 160);
     setCount('blog-meta-title-count', metaTitle.value, 60);
     setCount('blog-meta-desc-count', metaDesc.value, 160);
     var words = body.value.trim() ? body.value.trim().split(/\s+/).length : 0;
-    $('blog-body-count').textContent = words + ' words';
+    var mins = Math.max(1, Math.ceil(words / 200));
+    $('blog-body-count').textContent = words + ' word' + (words === 1 ? '' : 's') + ' • ~' + mins + ' min read';
 
     var checks = {
       title: title.value.trim().length >= 8 && title.value.trim().length <= 60,
@@ -204,7 +227,7 @@
       excerpt: excerpt.value.trim().length >= 40,
       meta: (metaTitle.value || title.value).length <= 60 && (metaDesc.value || excerpt.value).length >= 80,
       body: words >= 120 && /^#{2,3}\s/m.test(body.value),
-      tags: (tags.value || '').split(',').filter(Boolean).length >= 1
+      tags: (tags.value || '').split(',').map(function(s){return s.trim();}).filter(Boolean).length >= 1
     };
 
     document.querySelectorAll('#lf-seo-checklist li').forEach(function (li) {
@@ -220,13 +243,16 @@
     preview();
   }
 
+  var slugTouched = !!(slug.value || '').trim();
+  slug.addEventListener('input', function () { slugTouched = !!(slug.value || '').trim(); });
   title.addEventListener('input', function () {
-    if (!slug.value) slug.value = slugify(title.value);
+    if (!slugTouched) slug.value = slugify(title.value);
     updateSeo();
   });
   [slug, excerpt, body, metaTitle, metaDesc, tags].forEach(function (el) {
     if (el) el.addEventListener('input', updateSeo);
   });
+  if (cover) cover.addEventListener('input', updateCoverPreview);
 
   function wrapSelection(before, after, placeholder) {
     var start = body.selectionStart;
@@ -252,12 +278,26 @@
   });
 
   var previewToggle = $('lf-preview-toggle');
-  if (previewToggle) {
-    previewToggle.addEventListener('click', function () {
-      var panel = $('lf-body-preview');
-      var showing = panel.style.display !== 'none';
-      panel.style.display = showing ? 'none' : 'block';
-      previewToggle.textContent = showing ? 'Preview' : 'Hide preview';
+  var previewPanel = $('lf-body-preview');
+  var modeLabel = $('lf-editor-mode-label');
+  var isPreviewing = false;
+  if (previewToggle && previewPanel) {
+    previewToggle.addEventListener('htmx:beforeRequest', function (evt) {
+      if (isPreviewing) {
+        evt.preventDefault();
+        isPreviewing = false;
+        previewPanel.style.display = 'none';
+        body.style.display = 'block';
+        if (modeLabel) modeLabel.textContent = 'MARKDOWN EDITOR';
+        previewToggle.textContent = 'Preview';
+      }
+    });
+    previewToggle.addEventListener('htmx:afterRequest', function () {
+      isPreviewing = true;
+      body.style.display = 'none';
+      previewPanel.style.display = 'block';
+      if (modeLabel) modeLabel.textContent = 'LIVE PREVIEW';
+      previewToggle.textContent = 'Back to editor';
     });
   }
 
@@ -266,6 +306,7 @@
   });
 
   updateSeo();
+  updateCoverPreview();
 })();
 </script>
 {% endblock %}

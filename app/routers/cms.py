@@ -8,6 +8,7 @@ from xml.sax.saxutils import escape
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
+from app.auth.deps import current_user, is_system_owner
 from app.config import settings
 from app.db import SessionLocal
 from app.models import BlogPost, Plan
@@ -23,7 +24,10 @@ def _render(request: Request, template: str, **ctx) -> HTMLResponse:
     from app.main import templates
 
     ctx.setdefault("request", request)
-    ctx.setdefault("user", None)
+    user = current_user(request)
+    ctx.setdefault("user", user)
+    ctx.setdefault("user_is_system_owner", is_system_owner(user))
+    ctx.setdefault("workspace_url", "/admin" if is_system_owner(user) else "/dashboard")
     return HTMLResponse(templates.get_template(template).render(**ctx))
 
 

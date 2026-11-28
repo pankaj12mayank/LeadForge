@@ -8,24 +8,26 @@
 <div class="lf-view" style="display:flex;flex-direction:column;gap:20px;">
 
   <!-- FILTER & SEARCH TOOLBAR -->
-  <div class="lf-card" style="padding:18px 24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;">
+  <div class="lf-card lf-card-static" style="padding:18px 24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;">
     <form id="leads-filter-form" method="get" action="/leads"
           hx-get="/leads" hx-target="#leads-table-container" hx-select="#leads-table-container" hx-push-url="true"
-          style="display:flex;flex-wrap:wrap;align-items:center;gap:14px;justify-content:space-between;">
-      
+          style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between;">
+
       <!-- Search Input -->
-      <div style="flex:1 1 280px;min-width:0;position:relative;">
+      <div style="flex:1 1 260px;min-width:0;position:relative;">
         <label for="lead-search-q" class="sr-only">Search leads</label>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--mut);pointer-events:none;"><circle cx="11" cy="11" r="8"></circle><path d="M21 21l-4.3-4.3"></path></svg>
-        <input id="lead-search-q" type="text" name="q" value="{{ q }}" placeholder="Search by name, company, email…"
-          class="lf-in" hx-trigger="keyup changed delay:350ms, search"
+        <input id="lead-search-q" type="search" name="q" value="{{ q }}" placeholder="Search by name, company, email…"
+          class="lf-in"
+          hx-get="/leads" hx-trigger="input changed delay:350ms, search"
+          hx-target="#leads-table-container" hx-select="#leads-table-container"
+          hx-push-url="true" hx-include="#leads-filter-form"
           style="width:100%;box-sizing:border-box;padding:11px 14px 11px 40px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;min-height:44px;">
       </div>
 
       <!-- Filters & Sort -->
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
-        <!-- Tier filter -->
-        <select name="tier" class="lf-in" onchange="htmx.trigger('#leads-filter-form', 'submit')"
+        <select name="tier" aria-label="Filter by tier" class="lf-in" onchange="htmx.trigger('#leads-filter-form', 'submit')"
           style="padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;min-height:44px;cursor:pointer;">
           <option value="">All Tiers</option>
           <option value="hot" {% if tier == 'hot' %}selected{% endif %}>Hot (&ge;80)</option>
@@ -33,8 +35,7 @@
           <option value="cold" {% if tier == 'cold' %}selected{% endif %}>Cold (&lt;60)</option>
         </select>
 
-        <!-- Status filter -->
-        <select name="status" class="lf-in" onchange="htmx.trigger('#leads-filter-form', 'submit')"
+        <select name="status" aria-label="Filter by status" class="lf-in" onchange="htmx.trigger('#leads-filter-form', 'submit')"
           style="padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;min-height:44px;cursor:pointer;">
           <option value="">All Statuses</option>
           <option value="new" {% if status == 'new' %}selected{% endif %}>New</option>
@@ -43,22 +44,27 @@
           <option value="disqualified" {% if status == 'disqualified' %}selected{% endif %}>Disqualified</option>
         </select>
 
-        <!-- Sort -->
-        <select name="sort" class="lf-in" onchange="htmx.trigger('#leads-filter-form', 'submit')"
+        <select name="sort" aria-label="Sort leads" class="lf-in" onchange="htmx.trigger('#leads-filter-form', 'submit')"
           style="padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;min-height:44px;cursor:pointer;">
           <option value="score" {% if sort == 'score' %}selected{% endif %}>Sort by Score</option>
           <option value="date" {% if sort == 'date' %}selected{% endif %}>Sort by Date</option>
         </select>
+
+        {% if q or tier or status %}
+        <a href="/leads" class="lf-btn lf-ghost" style="padding:10px 12px;border:1px solid var(--line);border-radius:12px;font-size:13px;font-weight:700;min-height:44px;text-decoration:none;color:var(--mut);">
+          Clear
+        </a>
+        {% endif %}
       </div>
 
       <!-- Export Actions -->
       <div style="display:flex;align-items:center;gap:8px;">
         <a href="/leads/export?fmt=csv" class="lf-btn lf-ghost" style="padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-size:13px;font-weight:700;min-height:44px;text-decoration:none;">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
           CSV
         </a>
         <a href="/leads/export?fmt=xlsx" class="lf-btn lf-ghost" style="padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-size:13px;font-weight:700;min-height:44px;text-decoration:none;">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
           Excel
         </a>
       </div>
@@ -66,25 +72,30 @@
   </div>
 
   <!-- TABLE CONTAINER (Swapped via HTMX) -->
-  <div id="leads-table-container" class="lf-card" style="border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;overflow:hidden;">
-    
+  <div id="leads-table-container" class="lf-card lf-card-static" style="border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;overflow:hidden;">
+
     <!-- Bulk Action Header -->
-    <form id="leads-bulk-form" method="post" action="/leads/bulk">
-      <input type="hidden" name="status" value="contacted">
-      
+    <form id="leads-bulk-form" method="post" action="/leads/bulk"
+          hx-post="/leads/bulk" hx-target="#leads-table-container" hx-select="#leads-table-container">
       <div style="padding:14px 24px;border-bottom:1px solid var(--line);background:var(--surf2);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
         <div style="display:flex;align-items:center;gap:12px;">
           <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--fg);cursor:pointer;">
-            <input type="checkbox" id="select-all-leads" onchange="lfToggleAllLeads(this.checked)" style="width:18px;height:18px;cursor:pointer;">
+            <input type="checkbox" id="select-all-leads" onchange="lfToggleAllLeads(this.checked)" style="width:18px;height:18px;cursor:pointer;accent-color:var(--acc);">
             <span>Select all</span>
           </label>
           <span id="selected-lead-count" class="mono" style="font-size:12px;color:var(--mut);">0 selected</span>
         </div>
 
-        <div>
-          <button type="submit" id="bulk-contacted-btn" disabled class="lf-btn lf-ghost"
-            style="padding:8px 16px;border:1px solid var(--line);border-radius:10px;background:var(--surf);color:var(--fg);font-size:13px;font-weight:700;min-height:38px;">
-            Mark contacted
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <select name="status" id="bulk-status-select" aria-label="Bulk status" class="lf-in" style="width:auto;min-width:150px;min-height:38px;padding:6px 12px;font-size:13px;background:var(--surf);">
+            <option value="contacted">Mark contacted</option>
+            <option value="replied">Mark replied</option>
+            <option value="new">Mark new</option>
+            <option value="disqualified">Disqualify</option>
+          </select>
+          <button type="submit" id="bulk-contacted-btn" disabled class="lf-btn lf-primary-btn"
+            style="padding:8px 16px;border-radius:10px;font-size:13px;font-weight:700;min-height:38px;">
+            Apply
           </button>
         </div>
       </div>
@@ -92,29 +103,28 @@
       <!-- Leads Table -->
       {% if leads %}
       <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;">
-        <table style="width:100%;border-collapse:collapse;text-align:left;font-size:14px;">
+        <table style="width:100%;min-width:820px;border-collapse:collapse;text-align:left;font-size:14px;">
           <thead>
             <tr style="border-bottom:1px solid var(--line);background:var(--surf2);">
               <th style="padding:12px 18px;width:32px;"></th>
-              <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Score</th>
-              <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Lead Name</th>
-              <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Company &amp; Title</th>
-              <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Contact Info</th>
-              <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Status</th>
-              <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;text-align:right;">Action</th>
+              <th style="padding:12px 14px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Score</th>
+              <th style="padding:12px 14px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Lead Name</th>
+              <th style="padding:12px 14px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Company &amp; Title</th>
+              <th style="padding:12px 14px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Contact Info</th>
+              <th style="padding:12px 14px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Status</th>
+              <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;text-align:right;">Actions</th>
             </tr>
           </thead>
           <tbody>
             {% for l in leads %}
+            {% set sc = l.score or 0 %}
+            {% set st = (l.status or 'new')|string %}
             <tr class="lf-row" style="border-bottom:1px solid var(--line);">
-              <!-- Checkbox -->
               <td style="padding:14px 18px;">
-                <input type="checkbox" name="ids" value="{{ l.id }}" onchange="lfUpdateSelectedCount()" class="lead-checkbox" style="width:18px;height:18px;cursor:pointer;">
+                <input type="checkbox" name="ids" value="{{ l.id }}" onchange="lfUpdateSelectedCount()" class="lead-checkbox" aria-label="Select {{ l.name or 'lead' }}" style="width:18px;height:18px;cursor:pointer;accent-color:var(--acc);">
               </td>
 
-              <!-- Score Badge -->
-              <td style="padding:14px 18px;">
-                {% set sc = l.score or 0 %}
+              <td style="padding:14px 14px;">
                 {% if sc >= 80 %}
                   <span class="mono" style="padding:4px 10px;border-radius:8px;background:rgba(21,115,71,0.12);color:var(--ok);font-weight:700;border:1px solid rgba(21,115,71,0.25);">{{ sc }}</span>
                 {% elif sc >= 60 %}
@@ -124,38 +134,40 @@
                 {% endif %}
               </td>
 
-              <!-- Name -->
-              <td style="padding:14px 18px;">
+              <td style="padding:14px 14px;">
                 <div style="display:flex;align-items:center;gap:12px;">
                   <span class="disp" style="width:34px;height:34px;border-radius:10px;background:var(--surf2);color:var(--acc);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0;">
                     {{ (l.name[0] if l.name else 'L')|upper }}
                   </span>
-                  <div>
-                    <div style="font-weight:700;color:var(--fg);">{{ l.name or 'Unknown Lead' }}</div>
-                    {% if l.linkedin_url %}
-                    <a href="{{ l.linkedin_url }}" target="_blank" rel="noopener" class="lf-link mono" style="font-size:11px;color:var(--acc2);">LinkedIn Profile &nearr;</a>
-                    {% endif %}
+                  <div style="min-width:0;">
+                    <button type="button" onclick="lfOpenLeadDetail({{ l.id }})" class="lf-link" style="padding:0;border:0;background:transparent;font-weight:700;color:var(--fg);font-size:14px;text-align:left;">
+                      {{ l.name or 'Unknown Lead' }}
+                    </button>
+                    <div style="display:flex;align-items:center;gap:8px;margin-top:2px;flex-wrap:wrap;">
+                      {% if l.linkedin_url %}
+                      <a href="{{ l.linkedin_url }}" target="_blank" rel="noopener" class="lf-link mono" style="font-size:11px;color:var(--acc2);">LinkedIn &nearr;</a>
+                      {% endif %}
+                      {% if l.location %}
+                      <span style="font-size:11px;color:var(--mut);">{{ l.location }}</span>
+                      {% endif %}
+                    </div>
                   </div>
                 </div>
               </td>
 
-              <!-- Title & Company -->
-              <td style="padding:14px 18px;">
+              <td style="padding:14px 14px;">
                 <div style="font-weight:600;color:var(--fg);">{{ l.title or 'Executive' }}</div>
                 <div style="font-size:12px;color:var(--mut);">{{ l.company or l.domain or 'Company' }}</div>
               </td>
 
-              <!-- Contact -->
-              <td style="padding:14px 18px;">
+              <td style="padding:14px 14px;">
                 <div class="mono" style="font-size:13px;color:var(--fg);">{{ l.email or 'No email' }}</div>
                 {% if l.phone %}
                 <div class="mono" style="font-size:12px;color:var(--mut);margin-top:2px;">{{ l.phone }}</div>
                 {% endif %}
               </td>
 
-              <!-- Status Badge -->
-              <td style="padding:14px 18px;">
-                {% set st = l.status|string %}
+              <td style="padding:14px 14px;">
                 {% if st == 'contacted' %}
                   {{ badge("Contacted", kind="ok") }}
                 {% elif st == 'replied' %}
@@ -167,22 +179,106 @@
                 {% endif %}
               </td>
 
-              <!-- Action -->
-              <td style="padding:14px 18px;text-align:right;">
-                {% if l.status != 'contacted' %}
-                <button type="button" onclick="lfMarkSingle({{ l.id }})" class="lf-btn lf-ghost"
-                  style="padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surf2);color:var(--fg);font-size:12px;font-weight:700;min-height:34px;">
-                  Mark contacted
-                </button>
-                {% else %}
-                <span class="mono" style="font-size:12px;color:var(--mut);">Contacted</span>
-                {% endif %}
+              <td style="padding:14px 18px;text-align:right;white-space:nowrap;">
+                <div style="display:inline-flex;align-items:center;gap:6px;">
+                  <button type="button" onclick="lfOpenLeadDetail({{ l.id }})" class="lf-btn lf-ghost"
+                    style="padding:6px 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font-size:12px;font-weight:700;min-height:34px;">
+                    Details
+                  </button>
+                  {% if st != 'contacted' %}
+                  <button type="button" onclick="lfMarkStatus({{ l.id }}, 'contacted')" class="lf-btn lf-ghost"
+                    style="padding:6px 11px;border:1px solid var(--line);border-radius:8px;background:var(--surf2);color:var(--fg);font-size:12px;font-weight:700;min-height:34px;">
+                    Mark contacted
+                  </button>
+                  {% endif %}
+                </div>
               </td>
             </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
+
+      <!-- Hidden Lead Detail Modal Templates -->
+      {% for l in leads %}
+      <template id="lead-detail-{{ l.id }}">
+        <div style="display:flex;flex-direction:column;gap:16px;">
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding-right:36px;">
+            <div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <h3 class="disp" style="margin:0;font-size:21px;color:var(--fg);">{{ l.name or 'Unknown Lead' }}</h3>
+                <span class="mono" style="padding:3px 9px;border-radius:8px;background:var(--surf2);border:1px solid var(--line);font-size:12px;font-weight:700;color:var(--acc);">Score {{ l.score or 0 }}/100</span>
+              </div>
+              <div style="font-size:13px;color:var(--mut);margin-top:4px;">
+                {{ l.title or 'Executive' }}{% if l.company %} at <strong style="color:var(--fg);">{{ l.company }}</strong>{% endif %}
+              </div>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;padding:14px;border-radius:14px;background:var(--surf2);border:1px solid var(--line);font-size:13px;">
+            <div>
+              <div style="font-size:11px;color:var(--mut);font-weight:700;">EMAIL{% if l.email_status %} ({{ l.email_status }}){% endif %}</div>
+              <div class="mono" style="color:var(--fg);margin-top:2px;overflow-wrap:anywhere;">{{ l.email or '—' }}</div>
+            </div>
+            <div>
+              <div style="font-size:11px;color:var(--mut);font-weight:700;">PHONE</div>
+              <div class="mono" style="color:var(--fg);margin-top:2px;">{{ l.phone or '—' }}</div>
+            </div>
+            <div>
+              <div style="font-size:11px;color:var(--mut);font-weight:700;">LOCATION / SOURCE</div>
+              <div style="color:var(--fg);margin-top:2px;">{{ l.location or '—' }}{% if l.source %} &bull; <span class="mono">{{ l.source }}</span>{% endif %}</div>
+            </div>
+            <div>
+              <div style="font-size:11px;color:var(--mut);font-weight:700;">DOMAIN / LINKEDIN</div>
+              <div style="margin-top:2px;">
+                {% if l.domain %}<span class="mono" style="color:var(--fg);">{{ l.domain }}</span>{% else %}—{% endif %}
+                {% if l.linkedin_url %} &bull; <a href="{{ l.linkedin_url }}" target="_blank" rel="noopener" class="lf-link" style="color:var(--acc2);font-weight:700;">Profile &nearr;</a>{% endif %}
+              </div>
+            </div>
+          </div>
+
+          {% if l.pain_point or l.reason %}
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            {% if l.pain_point %}
+            <div style="padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);">
+              <div style="font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;">Pain point</div>
+              <div style="font-size:13px;color:var(--fg);line-height:1.55;margin-top:4px;">{{ l.pain_point }}</div>
+            </div>
+            {% endif %}
+            {% if l.reason %}
+            <div style="padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);">
+              <div style="font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;">Fit score reasoning</div>
+              <div style="font-size:13px;color:var(--fg);line-height:1.55;margin-top:4px;">{{ l.reason }}</div>
+            </div>
+            {% endif %}
+          </div>
+          {% endif %}
+
+          {% if l.opener %}
+          <div style="padding:14px;border-radius:14px;border:1px solid var(--acc);background:var(--surf2);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+              <span style="font-size:11px;font-weight:800;color:var(--acc);text-transform:uppercase;">AI Outreach Opener</span>
+              <button type="button" class="lf-btn lf-ghost" onclick="lfCopyLeadOpener(this)" data-opener="{{ l.opener|e }}" style="padding:4px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surf);font-size:12px;font-weight:700;min-height:30px;">Copy opener</button>
+            </div>
+            <div style="font-size:13px;color:var(--fg);line-height:1.6;">{{ l.opener }}</div>
+          </div>
+          {% endif %}
+
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding-top:10px;border-top:1px solid var(--line);">
+            <span style="font-size:12px;color:var(--mut);font-weight:700;">Update status:</span>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              {% for s_val, s_lbl in [('new','New'), ('contacted','Contacted'), ('replied','Replied'), ('disqualified','Disqualified')] %}
+              <button type="button" onclick="lfMarkStatus({{ l.id }}, '{{ s_val }}'); lfCloseModal();"
+                class="lf-btn {{ 'lf-primary-btn' if st == s_val else 'lf-ghost' }}"
+                style="padding:7px 12px;border:{{ '0' if st == s_val else '1px solid var(--line)' }};border-radius:9px;font-size:12px;font-weight:700;min-height:34px;">
+                {{ s_lbl }}
+              </button>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+      </template>
+      {% endfor %}
 
       <!-- Server-side Pagination -->
       {{ pagination(page, total_pages, base_url=base_url, hx_target="#leads-table-container", range_text=range_text, per_page=per_page, params=filters) }}
@@ -215,27 +311,36 @@
     if (btn) btn.disabled = (count === 0);
   }
 
-  function lfMarkSingle(id) {
-    var form = document.createElement('form');
-    form.method = 'post';
-    form.action = '/leads/bulk';
-    var idInput = document.createElement('input');
-    idInput.type = 'hidden';
-    idInput.name = 'ids';
-    idInput.value = id;
-    form.appendChild(idInput);
-    var statusInput = document.createElement('input');
-    statusInput.type = 'hidden';
-    statusInput.name = 'status';
-    statusInput.value = 'contacted';
-    form.appendChild(statusInput);
-    document.body.appendChild(form);
+  function lfMarkStatus(id, statusVal) {
     htmx.ajax('POST', '/leads/bulk', {
-      values: { ids: [id], status: 'contacted' },
+      values: { ids: String(id), status: statusVal || 'contacted' },
       target: '#leads-table-container',
       select: '#leads-table-container'
     });
-    form.remove();
   }
+
+  function lfMarkSingle(id) {
+    lfMarkStatus(id, 'contacted');
+  }
+
+  function lfOpenLeadDetail(id) {
+    var tpl = document.getElementById('lead-detail-' + id);
+    if (!tpl) return;
+    lfOpenModal(tpl.innerHTML);
+  }
+
+  function lfCopyLeadOpener(btn) {
+    var text = btn.getAttribute('data-opener') || '';
+    if (!text || !navigator.clipboard) return;
+    navigator.clipboard.writeText(text).then(function() {
+      lfShowToast('ok', 'Copied', 'Outreach opener copied to clipboard.');
+    });
+  }
+
+  document.body.addEventListener('htmx:afterSwap', function(evt) {
+    if (evt.detail && evt.detail.target && evt.detail.target.id === 'leads-table-container') {
+      lfUpdateSelectedCount();
+    }
+  });
 </script>
 {% endblock %}

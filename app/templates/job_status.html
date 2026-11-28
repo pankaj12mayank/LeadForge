@@ -57,7 +57,7 @@
   <!-- 6-STEP PROGRESS BAR (Planning, Searching, Merging, Enriching, Scoring, Complete) -->
   {% set step_names = ['Planning', 'Searching', 'Merging', 'Enriching', 'Scoring', 'Complete'] %}
   <div style="margin-top:28px;">
-    <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px;position:relative;">
+    <div class="lf-job-steps">
       {% for s in step_names %}
       {% set idx = loop.index %}
       {% set done_step = (idx < step_num or is_done) %}

@@ -5,51 +5,143 @@
 {% block content %}
 <nav class="lf-public-nav">
   <div class="lf-public-container lf-nav-inner">
-    <a href="/" class="lf-brand" aria-label="Home">
-      <svg width="32" height="32" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="var(--acc)"></rect><path d="M8 10h24v6H8z" fill="var(--accfg)"></path><path d="M11 18h18l-5 8v3h-8v-3z" fill="var(--accfg)"></path><rect x="12" y="31" width="16" height="3" rx="1.5" fill="var(--accfg)"></rect></svg>
+    <a href="/" class="lf-brand" aria-label="{{ c.site.name }} home">
+      <svg width="34" height="34" viewBox="0 0 40 40" aria-hidden="true" class="lf-logo"><rect width="40" height="40" rx="10" fill="var(--acc)"></rect><path d="M8 10h24v6H8z" fill="var(--accfg)"></path><path d="M11 18h18l-5 8v3h-8v-3z" fill="var(--accfg)"></path><rect x="12" y="31" width="16" height="3" rx="1.5" fill="var(--accfg)"></rect></svg>
       <span class="disp">{{ c.site.name }}</span>
     </a>
     <div class="lf-nav-links">
       <a class="lf-link" href="/">Home</a>
       <a class="lf-link" href="/#features">Features</a>
-      <a class="lf-link" href="/#pricing">Pricing</a>
-      <a class="lf-link" href="/blog">Blog</a>
+      <a class="lf-link" href="/pricing">Pricing</a>
+      <a class="lf-link" href="/blog" style="color:var(--acc);">Blog</a>
     </div>
     <div class="lf-nav-actions">
+      <button type="button" class="lf-btn lf-ghost lf-icon-btn" onclick="lfToggleTheme()" aria-label="Toggle light and dark theme">
+        <svg class="lf-theme-icon-sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:none;"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
+        <svg class="lf-theme-icon-moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
+      </button>
+      {% if user %}
+      <a href="{{ workspace_url }}" class="lf-btn lf-btn-secondary lf-nav-cta">{{ 'Admin' if user_is_system_owner else 'Dashboard' }}</a>
+      {% else %}
+      <a href="/auth/login" class="lf-btn lf-ghost lf-nav-cta">Sign in</a>
+      {% endif %}
       <a href="/auth/signup" class="lf-btn lf-nav-cta lf-nav-cta-primary lf-primary-btn">Start free trial</a>
     </div>
   </div>
 </nav>
 
-<section class="lf-section">
+<section class="lf-section" style="flex:1;">
   <div class="lf-public-container">
-    <div class="lf-section-label">RESOURCES</div>
-    <h1 class="lf-section-title">{{ c.blog.title }}</h1>
-    <p class="lf-section-sub">{{ c.blog.subtitle }}</p>
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:20px;">
+      <div>
+        <div class="lf-section-label">RESOURCES</div>
+        <h1 class="lf-section-title">{{ c.blog.title }}</h1>
+        <p class="lf-section-sub">{{ c.blog.subtitle }}</p>
+      </div>
+      {% if cards %}
+      <div style="position:relative;min-width:min(280px,100%);">
+        <label for="blog-index-search" class="sr-only">Search articles</label>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="position:absolute;left:13px;top:50%;transform:translateY(-50%);color:var(--mut);pointer-events:none;"><circle cx="11" cy="11" r="8"></circle><path d="M21 21l-4.3-4.3"></path></svg>
+        <input id="blog-index-search" type="search" class="lf-in" placeholder="Search articles or topics…" style="padding-left:38px;background:var(--surf);">
+      </div>
+      {% endif %}
+    </div>
 
     {% if cards %}
-    <div class="lf-grid lf-grid-blog">
+    {% set ns = namespace(all_tags=[]) %}
+    {% for item in cards %}
+      {% for t in (item.post.tags or []) %}
+        {% if t not in ns.all_tags %}
+          {% set _ = ns.all_tags.append(t) %}
+        {% endif %}
+      {% endfor %}
+    {% endfor %}
+
+    {% if ns.all_tags %}
+    <div class="lf-filter-pills" style="margin-top:24px;" role="group" aria-label="Filter by topic">
+      <button type="button" class="lf-filter-pill is-active" data-blog-tag="">All topics ({{ cards|length }})</button>
+      {% for t in ns.all_tags %}
+      <button type="button" class="lf-filter-pill" data-blog-tag="{{ t|lower }}">{{ t }}</button>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <div id="lf-blog-grid" class="lf-grid lf-grid-blog" style="margin-top:28px;">
       {% for item in cards %}
-      <article class="lf-card lf-blog-card">
-        {% if item.post.cover_url %}<img src="{{ item.post.cover_url }}" alt="" class="lf-blog-cover" loading="lazy">{% endif %}
-        <div class="lf-blog-meta">{{ item.date }} &bull; {{ item.post.author }}</div>
+      {% set word_count = (item.post.body or '').split()|length %}
+      {% set read_mins = ([((word_count / 200)|round(0, 'ceil')|int), 1]|max) %}
+      <article class="lf-card lf-blog-card"
+               data-blog-title="{{ (item.post.title ~ ' ' ~ item.post.excerpt ~ ' ' ~ item.post.author)|lower|e }}"
+               data-blog-tags="{{ (item.post.tags or [])|join(',')|lower|e }}">
+        {% if item.post.cover_url %}
+        <a href="/blog/{{ item.post.slug }}" style="display:block;border-radius:14px;overflow:hidden;">
+          <img src="{{ item.post.cover_url }}" alt="{{ item.post.title }}" class="lf-blog-cover" loading="lazy">
+        </a>
+        {% endif %}
+        <div class="lf-blog-meta">{{ item.date }} &bull; {{ item.post.author }} &bull; {{ read_mins }} min read</div>
         <h2><a href="/blog/{{ item.post.slug }}" class="lf-link" style="color:var(--fg);">{{ item.post.title }}</a></h2>
         <div class="lf-blog-excerpt">{{ item.html|safe }}</div>
+        {% if item.post.tags %}
         <div class="lf-blog-tags">{% for tag in item.post.tags %}<span class="lf-tag">{{ tag }}</span>{% endfor %}</div>
-        <a href="/blog/{{ item.post.slug }}" class="lf-btn lf-ghost lf-blog-read">Read article &rarr;</a>
+        {% endif %}
+        <a href="/blog/{{ item.post.slug }}" class="lf-btn lf-ghost lf-blog-read" style="padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);font-size:13px;font-weight:700;min-height:38px;">Read article &rarr;</a>
       </article>
       {% endfor %}
     </div>
+
+    <div id="lf-blog-no-results" class="lf-card lf-card-static lf-empty-state" style="display:none;margin-top:24px;">
+      No articles match that topic or search query.
+    </div>
     {% else %}
-    <div class="lf-card lf-empty-state">No articles published yet. Check back soon.</div>
+    <div class="lf-card lf-card-static lf-empty-state" style="margin-top:28px;">No articles published yet. Check back soon.</div>
     {% endif %}
   </div>
 </section>
 
 <footer class="lf-public-footer">
   <div class="lf-public-container lf-footer-bottom">
-    <span>{{ c.site.footer_note }}</span>
+    <div>
+      <a href="/" class="lf-link">Home</a> &bull;
+      <a href="/pricing" class="lf-link">Pricing</a> &bull;
+      <a href="/privacy" class="lf-link">Privacy</a> &bull;
+      <a href="/terms" class="lf-link">Terms</a>
+    </div>
     <span class="mono">&copy; {{ c.footer.copyright }} &middot; Powered by <strong style="color:var(--acc);">SSP</strong></span>
   </div>
 </footer>
+
+<script>
+(function () {
+  var searchInput = document.getElementById('blog-index-search');
+  var tagButtons = document.querySelectorAll('[data-blog-tag]');
+  var cards = document.querySelectorAll('#lf-blog-grid [data-blog-title]');
+  var empty = document.getElementById('lf-blog-no-results');
+  if (!cards.length) return;
+  var activeTag = '';
+
+  function applyFilter() {
+    var q = (searchInput ? searchInput.value : '').trim().toLowerCase();
+    var visible = 0;
+    cards.forEach(function (card) {
+      var hay = card.getAttribute('data-blog-title') || '';
+      var tags = (card.getAttribute('data-blog-tags') || '').split(',').filter(Boolean);
+      var matchQ = !q || hay.indexOf(q) !== -1 || tags.some(function (t) { return t.indexOf(q) !== -1; });
+      var matchTag = !activeTag || tags.indexOf(activeTag) !== -1;
+      var show = matchQ && matchTag;
+      card.style.display = show ? 'flex' : 'none';
+      if (show) visible += 1;
+    });
+    if (empty) empty.style.display = visible === 0 ? 'block' : 'none';
+  }
+
+  if (searchInput) searchInput.addEventListener('input', applyFilter);
+  tagButtons.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      activeTag = btn.getAttribute('data-blog-tag') || '';
+      tagButtons.forEach(function (b) { b.classList.toggle('is-active', b === btn); });
+      applyFilter();
+    });
+  });
+})();
+</script>
 {% endblock %}

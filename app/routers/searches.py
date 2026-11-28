@@ -6,10 +6,10 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from app.auth.deps import current_org_id, require_user
+from app.auth.deps import current_membership, current_org_id, require_user
 from app.config import settings
 from app.db import get_db
-from app.models import Job, JobStatus, Plan, Search, Subscription
+from app.models import Job, JobStatus, Membership, Plan, Search, Subscription
 from app.pagination import paginate, page_url as build_page_url
 from app.services.quota import get_credits, has_credits
 from app.responses import not_found, redirect_with_toast
@@ -31,6 +31,7 @@ def _render(request: Request, template: str, status_code: int = 200, user=None, 
 def searches_list(
     request: Request,
     user=Depends(require_user),
+    membership: Membership = Depends(current_membership),
     org_id: int = Depends(current_org_id),
     page: int = 1,
     per_page: int = 10,
@@ -55,6 +56,9 @@ def searches_list(
     return _render(
         request,
         "searches.html",
+        active_page="searches",
+        page_title="Searches & Jobs",
+        page_sub="Launch natural-language lead searches and track live job execution",
         searches=searches,
         page=paged["page"],
         total_pages=paged["total_pages"],
@@ -65,6 +69,7 @@ def searches_list(
         credits=credits,
         sub=sub,
         plan=plan,
+        membership=membership,
         settings=settings,
         user=user,
     )
@@ -104,7 +109,14 @@ def create_search(
 
 
 @router.get("/jobs/{job_id}")
-def job_page(request: Request, job_id: int, user=Depends(require_user), org_id: int = Depends(current_org_id), db: Session = Depends(get_db)):
+def job_page(
+    request: Request,
+    job_id: int,
+    user=Depends(require_user),
+    membership: Membership = Depends(current_membership),
+    org_id: int = Depends(current_org_id),
+    db: Session = Depends(get_db),
+):
     job = db.get(Job, job_id)
     if not job or job.org_id != org_id:
         return not_found(request)
@@ -116,7 +128,20 @@ def job_page(request: Request, job_id: int, user=Depends(require_user), org_id: 
         .first()
     )
     plan = db.get(Plan, sub.plan_id) if sub else None
-    return _render(request, "job.html", job=job, credits=credits, sub=sub, plan=plan, settings=settings, user=user)
+    return _render(
+        request,
+        "job.html",
+        active_page="jobs",
+        page_title=f"Job #{job.id}",
+        page_sub="Live pipeline status, metrics, and lead delivery",
+        job=job,
+        credits=credits,
+        sub=sub,
+        plan=plan,
+        membership=membership,
+        settings=settings,
+        user=user,
+    )
 
 
 @router.get("/searches/{job_id}")
