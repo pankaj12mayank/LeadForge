@@ -1,0 +1,103 @@
+{% extends "layouts/app.html" %}
+{% set active_page = 'wallet' %}
+{% block title %}Secure Checkout — LeadForge{% endblock %}
+
+{% block content %}
+<div class="lf-view" style="display:flex;flex-direction:column;gap:20px;box-sizing:border-box;max-width:760px;">
+
+  <a href="/billing/wallet" class="lf-link" style="font-size:13px;">← Back to wallet</a>
+
+  {% if not billing.configured %}
+  <div class="lf-card" style="padding:24px;border:1px solid var(--bad);border-radius:18px;background:var(--surf);color:var(--fg);">
+    <h2 style="margin:0 0 8px;font-size:20px;">Checkout is unavailable</h2>
+    <p style="margin:0;color:var(--mut);font-size:14px;line-height:1.6;">
+      No payment gateway credentials are configured. The system owner must set up Razorpay or Stripe in Admin → Gateway Setup.
+      No credits were charged and no order was created.
+    </p>
+  </div>
+
+  {% elif payment.provider == 'stripe' %}
+  <div class="lf-card" style="padding:26px 28px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:16px;">
+    <div>
+      <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);">Secure checkout</div>
+      <h2 style="margin:4px 0 0;font-size:24px;color:var(--fg);">{{ package.name }}</h2>
+      <div style="font-size:13px;color:var(--mut);margin-top:4px;">{{ package.credits }} credits will be added after Stripe confirms the payment.</div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--surf2);font-size:13px;">
+      <div><div style="color:var(--mut);font-size:11px;">Amount</div><strong style="color:var(--fg);">₹{{ '{:,}'.format(package.price_inr) }}</strong></div>
+      <div><div style="color:var(--mut);font-size:11px;">Mode</div><strong style="color:var(--fg);">{{ mode }}</strong></div>
+      <div><div style="color:var(--mut);font-size:11px;">Gateway</div><strong style="color:var(--fg);">Stripe</strong></div>
+      <div style="grid-column:1/-1;"><div style="color:var(--mut);font-size:11px;">Session</div><strong class="mono" style="color:var(--fg);overflow-wrap:anywhere;">{{ payment.provider_order_id }}</strong></div>
+    </div>
+
+    {% if payment.checkout_url %}
+    <a id="lf-pay-button" href="{{ payment.checkout_url }}" class="lf-btn"
+       style="width:100%;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;min-height:46px;display:flex;align-items:center;justify-content:center;text-decoration:none;">
+      Continue to Stripe · Pay ₹{{ '{:,}'.format(package.price_inr) }}
+    </a>
+    <div style="font-size:12px;color:var(--mut);text-align:center;">You will return here automatically after payment. Credits are granted only after Stripe verification.</div>
+    <script>window.setTimeout(function(){window.location.replace({{ payment.checkout_url|tojson }});}, 600);</script>
+    {% else %}
+    <div class="lf-ws-note" style="color:var(--bad);">Stripe did not return a checkout URL. No credits were charged.</div>
+    {% endif %}
+  </div>
+
+  {% else %}
+  <div class="lf-card" style="padding:26px 28px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:16px;">
+    <div>
+      <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);">Secure checkout</div>
+      <h2 style="margin:4px 0 0;font-size:24px;color:var(--fg);">{{ package.name }}</h2>
+      <div style="font-size:13px;color:var(--mut);margin-top:4px;">{{ package.credits }} credits will be added after payment verification.</div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--surf2);font-size:13px;">
+      <div><div style="color:var(--mut);font-size:11px;">Amount</div><strong style="color:var(--fg);">₹{{ '{:,}'.format(package.price_inr) }}</strong></div>
+      <div><div style="color:var(--mut);font-size:11px;">Mode</div><strong style="color:var(--fg);">{{ mode }}</strong></div>
+      <div><div style="color:var(--mut);font-size:11px;">Gateway</div><strong style="color:var(--fg);">{{ billing.provider_name }}</strong></div>
+      <div style="grid-column:1/-1;"><div style="color:var(--mut);font-size:11px;">Order ID</div><strong class="mono" style="color:var(--fg);overflow-wrap:anywhere;">{{ payment.provider_order_id }}</strong></div>
+    </div>
+
+    <form id="lf-verify-form" method="post" action="/billing/checkout/verify" style="margin:0;">
+      <input type="hidden" name="razorpay_order_id" value="{{ payment.provider_order_id }}">
+      <input type="hidden" name="razorpay_payment_id" id="lf-razorpay-payment-id" value="">
+      <input type="hidden" name="razorpay_signature" id="lf-razorpay-signature" value="">
+      <button type="button" id="lf-pay-button" class="lf-btn" style="width:100%;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;min-height:46px;">
+        Pay ₹{{ '{:,}'.format(package.price_inr) }}
+      </button>
+    </form>
+
+    <div id="lf-checkout-error" style="display:none;padding:12px;border-radius:10px;background:var(--surf2);border:1px solid var(--bad);color:var(--bad);font-size:13px;"></div>
+  </div>
+
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <script>
+  document.getElementById('lf-pay-button').addEventListener('click', function () {
+    const options = {
+      key: {{ key_id|tojson }},
+      amount: {{ amount_paise|int }},
+      currency: {{ (payment.currency or 'INR')|tojson }},
+      name: 'LeadForge',
+      description: {{ package.name|tojson }},
+      order_id: {{ payment.provider_order_id|tojson }},
+      prefill: { name: {{ (user.name or '')|tojson }}, email: {{ (user.email or '')|tojson }} },
+      notes: { package_code: {{ package.code|tojson }}, credits: String({{ package.credits|int }}) },
+      theme: { color: '#6C5CE7' },
+      handler: function (response) {
+        document.getElementById('lf-razorpay-payment-id').value = response.razorpay_payment_id || '';
+        document.getElementById('lf-razorpay-signature').value = response.razorpay_signature || '';
+        document.getElementById('lf-verify-form').submit();
+      }
+    };
+    const checkout = new Razorpay(options);
+    checkout.on('payment.failed', function (response) {
+      const box = document.getElementById('lf-checkout-error');
+      box.style.display = 'block';
+      box.textContent = (response.error && response.error.description) || 'Payment failed. No credits were added.';
+    });
+    checkout.open();
+  });
+  </script>
+  {% endif %}
+</div>
+{% endblock %}

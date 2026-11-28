@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "components/macros.html" import pagination %}
 {% set active_page = 'audit' %}
 {% block title %}Audit Log — LeadForge{% endblock %}
 
@@ -6,58 +7,93 @@
 <div class="lf-view" style="display:flex;flex-direction:column;gap:20px;">
 
   <div class="lf-card" style="border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);overflow:hidden;">
-    <div style="overflow-x:auto;">
-      <table style="width:100%;min-width:720px;border-collapse:collapse;font-size:14px;">
-        <thead>
-          <tr style="text-align:left;color:var(--mut);font-size:12px;letter-spacing:.04em;border-bottom:1px solid var(--line);">
-            <th style="padding:16px 20px;">WHEN</th>
-            <th style="padding:16px 10px;">ACTOR</th>
-            <th style="padding:16px 10px;">ACTION</th>
-            <th style="padding:16px 10px;">TARGET</th>
-            <th style="padding:16px 20px 16px 10px;">METADATA</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for e in logs %}
-          <tr class="lf-row" style="border-top:1px solid var(--line);">
-            
-            <!-- Timestamp -->
-            <td class="mono" style="padding:12px 20px;color:var(--mut);font-size:13px;white-space:nowrap;">
-              {{ e.created_at.strftime('%b %d, %H:%M:%S') if e.created_at else '-' }}
-            </td>
 
-            <!-- Actor -->
-            <td class="mono" style="padding:12px 10px;font-size:13px;color:var(--fg);">
-              {{ 'User #' ~ e.actor_id if e.actor_id else 'System' }}
-            </td>
-
-            <!-- Action -->
-            <td style="padding:12px 10px;font-weight:700;color:var(--fg);">
-              <span style="display:inline-block;padding:3px 8px;border-radius:6px;background:var(--surf2);font-size:13px;border:1px solid var(--line);">
-                {{ e.action }}
-              </span>
-            </td>
-
-            <!-- Target -->
-            <td style="padding:12px 10px;color:var(--mut);font-size:13px;">
-              {{ e.target or '-' }}
-            </td>
-
-            <!-- Metadata -->
-            <td class="mono" style="padding:12px 20px 12px 10px;font-size:12px;color:var(--mut);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-              {{ e.meta|tojson if e.meta else '{}' }}
-            </td>
-
-          </tr>
-          {% else %}
-          <tr>
-            <td colspan="5" style="padding:48px 20px;text-align:center;color:var(--mut);">
-              No audit log entries recorded yet.
-            </td>
-          </tr>
+    <!-- FILTER + CLEAR TOOLBAR -->
+    <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:18px 20px;border-bottom:1px solid var(--line);">
+      <form method="get" action="/admin/audit" class="lf-table-toolbar" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0;">
+        <label class="sr-only" for="audit-q">Search audit log</label>
+        <input id="audit-q" class="lf-in" name="q" value="{{ q|default('') }}" placeholder="Search action or target"
+               style="width:220px;max-width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font-size:13px;min-height:42px;">
+        <label class="sr-only" for="audit-action">Action</label>
+        <select id="audit-action" name="action" class="lf-in"
+                style="width:180px;max-width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font-size:13px;min-height:42px;">
+          <option value="">All actions</option>
+          {% for a in actions|default([]) %}
+          <option value="{{ a }}" {{ 'selected' if action_filter|default('') == a else '' }}>{{ a }}</option>
           {% endfor %}
-        </tbody>
-      </table>
+        </select>
+        <button type="submit" class="lf-btn lf-ghost" style="min-height:42px;padding:8px 14px;">Filter</button>
+      </form>
+
+      <div style="display:flex;flex-wrap:wrap;gap:8px;">
+        <form method="post" action="/admin/audit/clear"
+              data-lf-confirm="Clear the audit entries on this page only? This cannot be undone." data-lf-confirm-title="Clear this page" data-lf-confirm-danger="1" style="margin:0;">
+          <input type="hidden" name="scope" value="page">
+          <input type="hidden" name="page" value="{{ page|default(1) }}">
+          <input type="hidden" name="per_page" value="{{ per_page|default(10) }}">
+          <input type="hidden" name="action" value="{{ action_filter|default('') }}">
+          <input type="hidden" name="q" value="{{ q|default('') }}">
+          <button type="submit" class="lf-btn lf-ghost" style="min-height:42px;padding:8px 14px;">Clear this page</button>
+        </form>
+        <form method="post" action="/admin/audit/clear"
+              data-lf-confirm="Clear every audit log entry? This cannot be undone." data-lf-confirm-title="Clear all logs" data-lf-confirm-danger="1" style="margin:0;">
+          <input type="hidden" name="scope" value="all">
+          <button type="submit" class="lf-btn lf-btn-ghost-danger" style="min-height:42px;padding:8px 14px;">Clear all logs</button>
+        </form>
+      </div>
+    </div>
+
+    <div id="audit-table-container" hx-select="#audit-table-container">
+      <div style="overflow-x:auto;">
+        <table style="width:100%;min-width:720px;border-collapse:collapse;font-size:14px;">
+          <thead>
+            <tr style="text-align:left;color:var(--mut);font-size:12px;letter-spacing:.04em;border-bottom:1px solid var(--line);">
+              <th style="padding:16px 20px;">WHEN</th>
+              <th style="padding:16px 10px;">ACTOR</th>
+              <th style="padding:16px 10px;">ACTION</th>
+              <th style="padding:16px 10px;">TARGET</th>
+              <th style="padding:16px 20px 16px 10px;">METADATA</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for e in logs %}
+            <tr class="lf-row" style="border-top:1px solid var(--line);">
+
+              <td class="mono" style="padding:12px 20px;color:var(--mut);font-size:13px;white-space:nowrap;">
+                {{ e.created_at.strftime('%b %d, %H:%M:%S') if e.created_at else '-' }}
+              </td>
+
+              <td class="mono" style="padding:12px 10px;font-size:13px;color:var(--fg);">
+                {{ 'User #' ~ e.actor_id if e.actor_id else 'System' }}
+              </td>
+
+              <td style="padding:12px 10px;font-weight:700;color:var(--fg);">
+                <span style="display:inline-block;padding:3px 8px;border-radius:6px;background:var(--surf2);font-size:13px;border:1px solid var(--line);">
+                  {{ e.action }}
+                </span>
+              </td>
+
+              <td style="padding:12px 10px;color:var(--mut);font-size:13px;">
+                {{ e.target or '-' }}
+              </td>
+
+              <td class="mono" style="padding:12px 20px 12px 10px;font-size:12px;color:var(--mut);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="{{ (e.meta or {})|tojson }}">
+                {{ (e.meta or {})|tojson }}
+              </td>
+
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="5" style="padding:48px 20px;text-align:center;color:var(--mut);">
+                No audit log entries recorded yet.
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {{ pagination(page|default(1), total_pages|default(1), base_url=base_url|default('/admin/audit'), hx_target="#audit-table-container", range_text=range_text|default(''), per_page=per_page|default(none), params=filters|default({'q': q|default(''), 'action': action_filter|default('')})) }}
     </div>
   </div>
 

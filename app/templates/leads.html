@@ -185,14 +185,7 @@
       </div>
 
       <!-- Server-side Pagination -->
-      <div style="padding:16px 24px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-        <div style="font-size:13px;color:var(--mut);">
-          Showing <span class="mono" style="font-weight:700;color:var(--fg);">{{ (page - 1) * page_size + 1 }}</span>&ndash;<span class="mono" style="font-weight:700;color:var(--fg);">{{ [page * page_size, total_leads]|min }}</span> of <span class="mono" style="font-weight:700;color:var(--fg);">{{ total_leads }}</span> leads
-        </div>
-
-        {% set page_url = '/leads?q=' ~ q ~ '&tier=' ~ tier ~ '&status=' ~ status ~ '&sort=' ~ sort %}
-        {{ pagination(page, total_pages, base_url=page_url, hx_target="#leads-table-container") }}
-      </div>
+      {{ pagination(page, total_pages, base_url=base_url, hx_target="#leads-table-container", range_text=range_text, per_page=per_page, params=filters) }}
 
       {% else %}
       <div style="padding:56px 24px;">

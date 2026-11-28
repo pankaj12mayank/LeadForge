@@ -111,6 +111,59 @@ class Subscription(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class CreditPackage(Base):
+    """Purchasable credit pack shown in the tenant wallet."""
+
+    __tablename__ = "credit_packages"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str] = mapped_column(Text, default="")
+    credits: Mapped[int] = mapped_column(Integer, default=0)
+    price_inr: Mapped[int] = mapped_column(Integer, default=0)
+    currency: Mapped[str] = mapped_column(String(8), default="INR")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class PaymentStatus(str, enum.Enum):
+    created = "created"
+    authorized = "authorized"
+    captured = "captured"
+    failed = "failed"
+    refunded = "refunded"
+
+
+class Payment(Base):
+    """A Razorpay order/payment and the credits it purchased."""
+
+    __tablename__ = "payments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    package_id: Mapped[int | None] = mapped_column(
+        ForeignKey("credit_packages.id", ondelete="SET NULL"), nullable=True
+    )
+    provider: Mapped[str] = mapped_column(String(32), default="razorpay")
+    provider_order_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    provider_payment_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    checkout_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="created", index=True)
+    amount_inr: Mapped[int] = mapped_column(Integer, default=0)
+    currency: Mapped[str] = mapped_column(String(8), default="INR")
+    credits: Mapped[int] = mapped_column(Integer, default=0)
+    credits_granted: Mapped[int] = mapped_column(Integer, default=0)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True, index=True)
+    webhook_event_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+    org: Mapped[Organization] = relationship()
+    package: Mapped[CreditPackage | None] = relationship()
+
+
 class CreditLedger(Base):
     __tablename__ = "credit_ledger"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -118,7 +171,11 @@ class CreditLedger(Base):
     delta: Mapped[int] = mapped_column(Integer)
     reason: Mapped[str] = mapped_column(String(255))
     job_id: Mapped[int | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    payment_id: Mapped[int | None] = mapped_column(ForeignKey("payments.id", ondelete="SET NULL"), nullable=True, index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+    payment: Mapped[Payment | None] = relationship()
 
 
 class Search(Base):
@@ -248,7 +305,10 @@ class ProviderConfig(Base):
     base_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     model: Mapped[str | None] = mapped_column(String(255), nullable=True)
     secret_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
+    secondary_secret_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
+    webhook_secret_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
     config_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
     env_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     last_test_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
     last_test_message: Mapped[str | None] = mapped_column(Text, nullable=True)

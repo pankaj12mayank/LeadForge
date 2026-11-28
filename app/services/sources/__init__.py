@@ -1,18 +1,35 @@
 from __future__ import annotations
 
-from app.services.provider_vault import ProviderSnapshot, resolve_provider_map
+from app.services.provider_vault import (
+    ProviderSnapshot, PUBLIC_DIRECTORY_KEYS, resolve_provider, resolve_provider_map,
+)
 from app.services.sources.apollo import ApolloSource
 from app.services.sources.base import Source
+from app.services.sources.open_directories import GLEIFDirectorySource, OverpassDirectorySource
 from app.services.sources.places import PlacesSource
 from app.services.sources.public_directory import PublicDirectorySource, WikidataDirectorySource
 from app.services.sources.websearch import WebSearchSource
+
+_PUBLIC_SOURCE_FACTORIES = {
+    "openstreetmap": ("public_directory", PublicDirectorySource),
+    "overpass": ("overpass", OverpassDirectorySource),
+    "wikidata": ("wikidata", WikidataDirectorySource),
+    "gleif": ("gleif", GLEIFDirectorySource),
+}
+_PUBLIC_DEFAULT_URLS = {
+    "openstreetmap": "https://nominatim.openstreetmap.org",
+    "overpass": "https://overpass-api.de/api",
+    "wikidata": "https://query.wikidata.org",
+    "gleif": "https://api.gleif.org/api/v1",
+}
 
 
 def get_sources(features: dict, providers: dict[str, ProviderSnapshot] | None = None) -> list[Source]:
     """Build sources from plan features and resolved vault credentials.
 
-    `resolve_provider_map` already applies the `.env` fallback, so sources
-    never read environment keys directly and disabled vault rows stay off.
+    `resolve_provider_map` applies the `.env` fallback, so sources never read
+    environment keys directly and disabled vault rows stay off. Free public
+    directories are always included unless an admin disables them in the vault.
     """
     providers = providers if providers is not None else resolve_provider_map(None)
     allowed = set(features.get("sources", ["apollo", "websearch"]))
@@ -42,14 +59,11 @@ def get_sources(features: dict, providers: dict[str, ProviderSnapshot] | None = 
         if places:
             sources.append(PlacesSource(places.api_key))
 
-    # Free, no-key directories are always available unless an admin disables
-    # them in the provider vault.
-    osm = providers.get("openstreetmap")
-    if osm and osm.enabled and osm.is_public:
-        sources.append(PublicDirectorySource(osm.base_url or "https://nominatim.openstreetmap.org"))
-
-    wikidata = providers.get("wikidata")
-    if wikidata and wikidata.enabled and wikidata.is_public:
-        sources.append(WikidataDirectorySource(wikidata.base_url or "https://query.wikidata.org"))
+    for key in PUBLIC_DIRECTORY_KEYS:
+        snapshot = providers.get(key) or resolve_provider(None, key)
+        if not (snapshot.enabled and snapshot.is_public):
+            continue
+        _, factory = _PUBLIC_SOURCE_FACTORIES[key]
+        sources.append(factory(snapshot.base_url or _PUBLIC_DEFAULT_URLS[key]))
 
     return sources

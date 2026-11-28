@@ -1,4 +1,5 @@
 {% extends "layouts/app.html" %}
+{% from "components/macros.html" import pagination %}
 {% block title %}Team — LeadForge{% endblock %}
 
 {% block content %}
@@ -66,5 +67,6 @@
       </tbody>
     </table>
   </div>
+  {{ pagination(page, total_pages, base_url=base_url, range_text=range_text, per_page=per_page, params=filters) }}
 </div>
 {% endblock %}

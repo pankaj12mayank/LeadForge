@@ -95,9 +95,11 @@ async def _run_sources(org_id, features, plan, limit, providers=None):
     return leads
 
 
-async def _execute_job(org_id, search, plan_features, target, providers=None):
+async def _execute_job(org_id, search, plan_features, target, providers=None, llm_provider=None, db=None):
     providers = providers or {}
-    plan_obj = await planner.plan_query(search.query if search else "leads", features=plan_features)
+    plan_obj = await planner.plan_query(
+        search.query if search else "leads", features=plan_features, db=db
+    )
     raw_leads = await _run_sources(org_id, plan_features, plan_obj, target, providers)
     merged = merge.merge_incoming(raw_leads)
     delivered = merged[:target]
@@ -109,7 +111,9 @@ async def _execute_job(org_id, search, plan_features, target, providers=None):
             keys[name] = snap.api_key
     delivered = await enrich.enrich_batch(delivered, keys)
     is_pro = (plan_features or {}).get("code") == "pro"
-    delivered = await score.score_leads(delivered, is_pro=is_pro, llm_provider=providers.get("llm"))
+    delivered = await score.score_leads(
+        delivered, is_pro=is_pro, llm_provider=llm_provider, db=db
+    )
     return delivered, {
         "target_count": target,
         "collected": len(raw_leads),
@@ -155,7 +159,7 @@ def process_job(job_id: int) -> None:
         try:
             provider_map = resolve_provider_map(db)
             delivered, summary = asyncio.run(
-                _execute_job(org.id, search, plan_features, target, provider_map)
+                _execute_job(org.id, search, plan_features, target, provider_map, None, db)
             )
         except Exception as exc:
             log.exception("job %s execution failed", job.id)

@@ -8,6 +8,7 @@ from app.auth.deps import current_org_id, require_user
 from app.config import settings
 from app.db import get_db
 from app.models import Lead, Plan, Subscription
+from app.pagination import paginate, page_url as build_page_url
 from app.services.exporter import export_csv, export_xlsx
 from app.services.quota import get_credits
 from app.responses import redirect_with_toast
@@ -35,6 +36,7 @@ def leads_list(
     status: str | None = None,
     sort: str = "score",
     page: int = 1,
+    per_page: int = 10,
     db: Session = Depends(get_db),
 ):
     query = db.query(Lead).filter(Lead.org_id == org_id)
@@ -54,11 +56,15 @@ def leads_list(
     else:
         query = query.order_by(Lead.created_at.desc())
 
-    PAGE_SIZE = 8
-    total_leads = query.count()
-    total_pages = max(1, (total_leads + PAGE_SIZE - 1) // PAGE_SIZE) if total_leads > 0 else 1
-    page = max(1, min(page, total_pages))
-    leads = query.offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE).all()
+    paged = paginate(query, page, per_page)
+    leads = paged["rows"]
+    total_leads = paged["total"]
+    page = paged["page"]
+    total_pages = paged["total_pages"]
+    per_page = paged["per_page"]
+    range_text = paged["range_text"] + " leads"
+    filters = {"q": q or "", "tier": tier or "", "status": status or "", "sort": sort}
+    base_url = build_page_url("/leads", filters)
 
     credits = get_credits(org_id, db)
     sub = (
@@ -79,7 +85,10 @@ def leads_list(
         total_leads=total_leads,
         page=page,
         total_pages=total_pages,
-        page_size=PAGE_SIZE,
+        per_page=per_page,
+        range_text=range_text,
+        base_url=base_url,
+        filters=filters,
         q=q or "",
         tier=tier or "",
         status=status or "",

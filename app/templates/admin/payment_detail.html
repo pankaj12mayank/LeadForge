@@ -1,0 +1,64 @@
+{% extends "layouts/admin.html" %}
+{% set active_page = 'payments' %}
+{% block title %}Payment #{{ payment.id }} — LeadForge{% endblock %}
+
+{% block content %}
+<div class="lf-view" style="display:flex;flex-direction:column;gap:20px;box-sizing:border-box;max-width:100%;">
+  <a href="/admin/payments" class="lf-link" style="font-size:13px;">← Back to payments</a>
+
+  <div class="lf-card" style="padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--surf);">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center;">
+      <div>
+        <h2 style="margin:0;font-size:22px;color:var(--fg);">Payment #{{ payment.id }}</h2>
+        <div class="mono" style="font-size:12px;color:var(--mut);margin-top:4px;">{{ payment.provider }} &bull; {{ payment.provider_order_id or '—' }}</div>
+      </div>
+      <span style="padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surf2);font-size:12px;font-weight:800;color:{{ 'var(--ok)' if payment.status == 'captured' else ('var(--bad)' if payment.status in ['failed','refunded'] else 'var(--mut)') }};">{{ payment.status }}</span>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-top:20px;font-size:13px;">
+      <div><div style="color:var(--mut);font-size:11px;">Organization</div><strong style="color:var(--fg);">{{ payment.org.name if payment.org else '—' }}</strong></div>
+      <div><div style="color:var(--mut);font-size:11px;">Package</div><strong style="color:var(--fg);">{{ payment.package.name if payment.package else 'Subscription' }}</strong></div>
+      <div><div style="color:var(--mut);font-size:11px;">Amount</div><strong style="color:var(--fg);">₹{{ '{:,}'.format(payment.amount_inr) }}</strong></div>
+      <div><div style="color:var(--mut);font-size:11px;">Credits granted</div><strong style="color:var(--fg);">{{ payment.credits_granted }} / {{ payment.credits }}</strong></div>
+      <div><div style="color:var(--mut);font-size:11px;">Payment ID</div><strong class="mono" style="color:var(--fg);overflow-wrap:anywhere;">{{ payment.provider_payment_id or '—' }}</strong></div>
+      <div><div style="color:var(--mut);font-size:11px;">Created</div><strong style="color:var(--fg);">{{ payment.created_at.strftime('%b %d, %Y %H:%M') if payment.created_at else '—' }}</strong></div>
+    </div>
+
+    {% if payment.error %}<div style="margin-top:16px;padding:12px;border-radius:10px;background:var(--surf2);color:var(--bad);font-size:12px;">{{ payment.error }}</div>{% endif %}
+  </div>
+
+  <div class="lf-card" style="padding:20px;border:1px solid var(--line);border-radius:18px;background:var(--surf);">
+    <h3 style="margin:0 0 12px;font-size:16px;color:var(--fg);">Credit ledger entries</h3>
+    <div style="overflow-x:auto;">
+      <table class="lf-table" style="width:100%;border-collapse:collapse;font-size:13px;">
+        <thead><tr style="color:var(--mut);text-align:left;"><th style="padding:10px 12px;">When</th><th>Reason</th><th>Delta</th><th>Idempotency key</th></tr></thead>
+        <tbody>
+          {% for entry in ledger %}
+          <tr style="border-top:1px solid var(--line);color:var(--fg);">
+            <td style="padding:10px 12px;">{{ entry.created_at.strftime('%b %d, %H:%M') if entry.created_at else '—' }}</td>
+            <td>{{ entry.reason }}</td>
+            <td style="color:{{ 'var(--ok)' if entry.delta > 0 else 'var(--bad)' }};font-weight:700;">{{ entry.delta }}</td>
+            <td class="mono" style="font-size:11px;">{{ entry.idempotency_key or '—' }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" style="padding:12px;color:var(--mut);">No ledger entries for this payment.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="lf-card" style="padding:20px;border:1px solid var(--line);border-radius:18px;background:var(--surf);">
+    <h3 style="margin:0 0 12px;font-size:16px;color:var(--fg);">Webhook processing</h3>
+    {% for event in events %}
+    <div style="border-top:1px solid var(--line);padding:10px 0;font-size:12px;">
+      <span class="mono" style="color:var(--fg);">{{ event.event_id }}</span> &bull;
+      {{ 'processed' if event.processed_at else 'pending' }} &bull; {{ event.created_at.strftime('%b %d, %H:%M') if event.created_at else '—' }}
+      <pre style="white-space:pre-wrap;overflow:auto;max-height:180px;color:var(--mut);">{{ event.payload }}</pre>
+    </div>
+    {% else %}
+    <div style="color:var(--mut);font-size:13px;">No webhook event was linked to this payment.</div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

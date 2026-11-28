@@ -12,12 +12,16 @@ from app.config import settings
 log = logging.getLogger("leadforge.integrations")
 
 
-def verify_razorpay_signature(body: bytes, signature: str) -> bool:
-    if not settings.RAZORPAY_WEBHOOK_SECRET:
+def verify_razorpay_signature(body: bytes, signature: str, secret: str | None = None) -> bool:
+    """Verify a Razorpay webhook signature.
+
+    `secret` is supplied by the vault-backed billing service; the legacy
+    `.env` fallback is retained for callers that still use this helper alone.
+    """
+    secret = secret or settings.RAZORPAY_WEBHOOK_SECRET
+    if not secret or not signature:
         return False
-    expected = hmac.new(
-        settings.RAZORPAY_WEBHOOK_SECRET.encode(), body, hashlib.sha256
-    ).hexdigest()
+    expected = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, signature)
 
 

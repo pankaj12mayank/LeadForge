@@ -1,0 +1,130 @@
+{% extends "layouts/admin.html" %}
+{% set active_page = 'ai_providers' %}
+{% block title %}AI Engine — LeadForge{% endblock %}
+
+{% block content %}
+<div class="lf-view lf-workspace lf-workspace-ai" style="display:flex;flex-direction:column;gap:20px;">
+
+  <div class="lf-ws-hero">
+    <div>
+      <div class="lf-section-label">INTELLIGENCE</div>
+      <h2>AI engine</h2>
+      <p>One provider is edited here and used by both the sourcing planner and lead scoring. Extra providers configured through the API or older installs rotate and fail over automatically; there is no second-provider setup in this screen.</p>
+    </div>
+    <div class="lf-ws-steps">
+      <span class="lf-ws-step"><b>1</b>Set endpoint</span>
+      <span class="lf-ws-step"><b>2</b>Test model</span>
+      <span class="lf-ws-step"><b>3</b>Save</span>
+      <span class="lf-ws-step"><b>4</b>Planner + scoring</span>
+    </div>
+  </div>
+
+  {% if provider %}
+  <div class="lf-card" style="padding:18px 20px;border:1px solid var(--line);border-left:4px solid var(--ws);border-radius:16px;background:var(--surf);box-sizing:border-box;">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+      <div>
+        <div class="lf-section-label">ACTIVE DEFAULT</div>
+        <div style="margin-top:4px;font-size:17px;font-weight:700;color:var(--fg);">
+          {{ provider.name }}
+          <span class="mono" style="font-size:12px;color:var(--mut);font-weight:400;">{{ provider.model or 'no model set' }}</span>
+        </div>
+        <div style="margin-top:4px;font-size:12px;color:var(--mut);">{{ provider.base_url or 'Provider default endpoint' }} &bull; used by query planning and every scored lead.</div>
+      </div>
+      <span class="lf-ws-pill" style="background:var(--ws);color:var(--surf);border-color:var(--ws);">DEFAULT</span>
+    </div>
+  </div>
+  {% endif %}
+
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;">
+    <div class="lf-ws-stat"><span>Editable provider</span><strong>{{ 1 if provider else 0 }}</strong></div>
+    <div class="lf-ws-stat"><span>Enabled</span><strong>{{ 1 if provider and provider.enabled else 0 }}</strong></div>
+    <div class="lf-ws-stat"><span>Healthy</span><strong>{{ 1 if provider and provider.last_test_status == 'ok' else 0 }}</strong></div>
+    <div class="lf-ws-stat"><span>Rotation pool</span><strong>{{ pool_size or 0 }}</strong></div>
+  </div>
+
+  {% if provider %}
+  <div class="lf-ws-card" style="max-width:900px;">
+    <div class="lf-ws-card-head">
+      <div>
+        <div style="font-size:18px;font-weight:700;color:var(--fg);">Configure {{ provider.name }}</div>
+        <div style="font-size:12px;color:var(--mut);margin-top:2px;">OpenAI-compatible or Ollama endpoint. Leave the key blank to keep the stored value.</div>
+      </div>
+      {% if provider.has_secret %}
+      <button type="button" class="lf-btn lf-ghost lf-ai-reveal" data-reveal="/admin/ai-providers/{{ provider.id }}/reveal" data-mask="{{ provider.secret_mask }}" style="min-height:38px;padding:8px 12px;">Reveal key</button>
+      {% endif %}
+    </div>
+
+    {% if provider.last_test_status %}
+    <div class="lf-ws-note" style="color:{{ 'var(--ok)' if provider.last_test_status == 'ok' else 'var(--bad)' }};">
+      {{ 'Model reachable' if provider.last_test_status == 'ok' else 'Last test failed' }} &bull; {{ provider.last_tested_at }}
+      <div style="color:var(--mut);margin-top:2px;">{{ provider.last_test_message }}</div>
+    </div>
+    {% endif %}
+
+    <form method="post" action="/admin/ai-providers/{{ provider.id }}/edit" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;">
+      <input type="hidden" name="is_default" value="on">
+      <label class="lf-field">Name <input class="lf-in" name="display_name" value="{{ provider.name }}" required></label>
+      <label class="lf-field">Base URL <input class="lf-in" name="base_url" value="{{ provider.base_url }}" placeholder="https://api.example.com/v1"></label>
+      <label class="lf-field">Model
+        <input class="lf-in" name="model" id="lf-ai-model" value="{{ provider.model }}" list="lf-ai-models" placeholder="gpt-4o-mini">
+        <select id="lf-ai-models" class="lf-in" hidden aria-label="Available models"></select>
+      </label>
+      <label class="lf-field">API key <input class="lf-in" name="api_key" type="password" placeholder="{{ provider.secret_mask or 'unchanged' }}" autocomplete="new-password"></label>
+      <label class="lf-field">Flavor
+        <select class="lf-in" name="config_json">
+          <option value='{"provider":"openai"}' {{ 'selected' if 'ollama' not in (provider.config_json|string) }}>OpenAI-compatible</option>
+          <option value='{"provider":"ollama"}' {{ 'selected' if 'ollama' in (provider.config_json|string) }}>Ollama</option>
+        </select>
+      </label>
+      <label class="lf-check" style="display:flex;align-items:center;gap:8px;"><input type="checkbox" name="enabled" value="on" {{ 'checked' if provider.enabled else '' }}> Enabled</label>
+      <div style="grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;">
+        <button type="submit" class="lf-btn lf-primary-btn">Save AI provider</button>
+        <button type="button" class="lf-btn lf-ghost" id="lf-ai-models-button" data-models="/admin/ai-providers/{{ provider.id }}/models">Fetch models</button>
+        <button type="submit" formaction="/admin/ai-providers/{{ provider.id }}/test" class="lf-btn lf-ghost" style="min-height:40px;padding:8px 13px;">Test connection</button>
+      </div>
+    </form>
+  </div>
+  {% else %}
+  <div class="lf-ws-empty">No AI provider row exists yet. Open any admin page once to seed the system defaults.</div>
+  {% endif %}
+</div>
+
+<script>
+(function () {
+  var reveal = document.querySelector('.lf-ai-reveal');
+  if (reveal) {
+    var label = reveal.textContent;
+    var restore = function () { reveal.textContent = label; };
+    var show = function () {
+      fetch(reveal.dataset.reveal, { method: 'POST', headers: { 'X-Requested-With': 'fetch' } })
+        .then(function (r) { return r.json(); })
+        .then(function (data) { if (data.secret) reveal.textContent = data.secret; })
+        .catch(function () { lfShowToast('bad', 'Reveal failed', 'Could not load the credential.'); });
+    };
+    reveal.addEventListener('mouseenter', show);
+    reveal.addEventListener('focus', show);
+    reveal.addEventListener('mouseleave', restore);
+    reveal.addEventListener('blur', restore);
+  }
+
+  var modelsButton = document.getElementById('lf-ai-models-button');
+  if (modelsButton) {
+    modelsButton.addEventListener('click', function () {
+      fetch(modelsButton.dataset.models, { method: 'POST', headers: { 'X-Requested-With': 'fetch' } })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          var select = document.getElementById('lf-ai-models');
+          var models = data.models || [];
+          select.innerHTML = models.map(function (model) {
+            return '<option value="' + String(model).replace(/"/g, '&quot;') + '"></option>';
+          }).join('');
+          select.hidden = models.length === 0;
+          if (models.length) lfShowToast('ok', 'Models loaded', 'Choose one from the Model field.');
+          else lfShowToast('warn', 'No models returned', 'Check the endpoint and API key.');
+        })
+        .catch(function () { lfShowToast('bad', 'Model fetch failed', 'Could not reach the provider.'); });
+    });
+  }
+})();
+</script>
+{% endblock %}

@@ -144,5 +144,5 @@ def llms_txt(cms: dict[str, Any], posts: list[BlogPost], plans: list[Any] | None
     lines += ["## Guides"]
     for post in posts:
         lines.append(f"- {post.title}: {settings.BASE_URL.rstrip('/')}/blog/{post.slug}")
-    lines += ["", "## Canonical pages", f"- Home: {settings.BASE_URL.rstrip('/')}/", f"- Pricing: {settings.BASE_URL.rstrip('/')}/pricing", f"- Blog: {settings.BASE_URL.rstrip('/')}/blog", ""]
+    lines += ["", "## Canonical pages", f"- Home: {settings.BASE_URL.rstrip('/')}/", f"- Pricing: {settings.BASE_URL.rstrip('/')}/pricing", f"- Blog: {settings.BASE_URL.rstrip('/')}/blog", f"- Privacy: {settings.BASE_URL.rstrip('/')}/privacy", f"- Terms: {settings.BASE_URL.rstrip('/')}/terms", ""]
     return "\n".join(lines)

@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "components/macros.html" import pagination %}
 {% set active_page = 'users' %}
 {% block title %}Users &amp; Orgs — LeadForge{% endblock %}
 
@@ -147,64 +148,7 @@
     </div>
 
     <!-- SERVER-SIDE PAGINATION -->
-    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:16px 20px;border-top:1px solid var(--line);">
-      <div class="mono" style="font-size:13px;color:var(--mut);">
-        {{ range_text }}
-      </div>
-      
-      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-        <!-- Prev Button -->
-        {% if page > 1 %}
-        <a href="/admin/users?page={{ page - 1 }}&q={{ q }}&plan_filter={{ plan_filter }}"
-           hx-get="/admin/users?page={{ page - 1 }}&q={{ q }}&plan_filter={{ plan_filter }}"
-           hx-target="#users-table-container"
-           hx-push-url="true"
-           class="lf-btn lf-ghost" aria-label="Previous page"
-           style="width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);display:flex;align-items:center;justify-content:center;text-decoration:none;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
-        </a>
-        {% else %}
-        <span class="lf-btn lf-ghost" aria-disabled="true" style="width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--mut);opacity:0.4;display:flex;align-items:center;justify-content:center;cursor:not-allowed;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
-        </span>
-        {% endif %}
-
-        <!-- Numeric Page Buttons -->
-        {% for p_num in range(1, total_pages + 1) %}
-          {% if p_num == page %}
-          <span class="lf-btn mono" aria-current="page" style="width:44px;height:44px;border:1px solid var(--acc);border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;display:flex;align-items:center;justify-content:center;">
-            {{ p_num }}
-          </span>
-          {% else %}
-          <a href="/admin/users?page={{ p_num }}&q={{ q }}&plan_filter={{ plan_filter }}"
-             hx-get="/admin/users?page={{ p_num }}&q={{ q }}&plan_filter={{ plan_filter }}"
-             hx-target="#users-table-container"
-             hx-push-url="true"
-             class="lf-btn lf-ghost mono" aria-label="Page {{ p_num }}"
-             style="width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-weight:600;display:flex;align-items:center;justify-content:center;text-decoration:none;">
-            {{ p_num }}
-          </a>
-          {% endif %}
-        {% endfor %}
-
-        <!-- Next Button -->
-        {% if page < total_pages %}
-        <a href="/admin/users?page={{ page + 1 }}&q={{ q }}&plan_filter={{ plan_filter }}"
-           hx-get="/admin/users?page={{ page + 1 }}&q={{ q }}&plan_filter={{ plan_filter }}"
-           hx-target="#users-table-container"
-           hx-push-url="true"
-           class="lf-btn lf-ghost" aria-label="Next page"
-           style="width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);display:flex;align-items:center;justify-content:center;text-decoration:none;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
-        </a>
-        {% else %}
-        <span class="lf-btn lf-ghost" aria-disabled="true" style="width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--mut);opacity:0.4;display:flex;align-items:center;justify-content:center;cursor:not-allowed;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
-        </span>
-        {% endif %}
-      </div>
-
-    </div>
+    {{ pagination(page|default(1), total_pages|default(1), base_url=base_url|default('/admin/users'), hx_target="#users-table-container", range_text=range_text|default(''), per_page=per_page|default(none), params=filters|default({'q': q, 'plan_filter': plan_filter})) }}
 
   </div>
 

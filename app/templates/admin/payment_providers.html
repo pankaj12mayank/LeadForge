@@ -1,0 +1,164 @@
+{% extends "layouts/admin.html" %}
+{% set active_page = 'payment_providers' %}
+{% block title %}Gateway Setup — LeadForge{% endblock %}
+
+{% macro gateway_card(p) %}
+{% set is_stripe = p.key == 'stripe' %}
+{% set gw = gateway_configs.get(p.key) %}
+{% set key_label = 'Secret key' if is_stripe else 'Key ID' %}
+{% set secret_label = 'Publishable key' if is_stripe else 'Key secret' %}
+<div class="lf-ws-card" style="{{ 'border-left:3px solid var(--ws);' if p.is_default else '' }}">
+  <div class="lf-ws-card-head">
+    <div style="min-width:0;">
+      <div style="font-weight:700;font-size:18px;color:var(--fg);">{{ p.name }}</div>
+      <div style="font-size:12px;color:var(--mut);margin-top:2px;">{{ p.key }} &bull; {{ p.base_url or 'default API endpoint' }}</div>
+    </div>
+    <span class="lf-ws-pill">
+      <span class="lf-ws-dot {{ 'on' if p.enabled else '' }}"></span>
+      {{ 'Enabled' if p.enabled else 'Disabled' }}{% if p.is_default %} / default{% endif %}
+    </span>
+  </div>
+
+  <div style="display:flex;flex-wrap:wrap;gap:8px;">
+    <span class="lf-ws-pill"><span class="lf-ws-dot {{ 'on' if gw and gw.configured else '' }}"></span>{{ 'Checkout ready' if gw and gw.configured else 'Setup incomplete' }}</span>
+    <span class="lf-ws-pill">{{ gw.mode if gw else 'test' }} mode</span>
+    <span class="lf-ws-pill"><span class="lf-ws-dot {{ 'on' if p.last_test_status == 'ok' else '' }}"></span>{{ 'Tested' if p.last_test_status == 'ok' else 'Not tested' }}</span>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:8px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:12px;">
+      <span style="color:var(--mut);font-weight:700;">{{ key_label }}</span>
+      <span class="mono lf-secret-value" style="color:var(--fg);flex:1;text-align:right;margin-right:8px;">{{ p.secret_mask if p.has_secret else 'not set' }}</span>
+      {% if p.has_secret %}<button type="button" class="lf-pay-reveal" data-reveal="/admin/payment-providers/{{ p.id }}/reveal" data-field="key_id" data-mask="{{ p.secret_mask }}" style="border:1px solid var(--line);border-radius:8px;background:var(--surf);color:var(--fg);min-height:30px;padding:4px 9px;cursor:pointer;">Reveal</button>{% endif %}
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:12px;">
+      <span style="color:var(--mut);font-weight:700;">{{ secret_label }}</span>
+      <span class="mono lf-secret-value" style="color:var(--fg);flex:1;text-align:right;margin-right:8px;">{{ p.api_secret_mask if p.has_api_secret else 'not set' }}</span>
+      {% if p.has_api_secret %}<button type="button" class="lf-pay-reveal" data-reveal="/admin/payment-providers/{{ p.id }}/reveal" data-field="key_secret" data-mask="{{ p.api_secret_mask }}" style="border:1px solid var(--line);border-radius:8px;background:var(--surf);color:var(--fg);min-height:30px;padding:4px 9px;cursor:pointer;">Reveal</button>{% endif %}
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:12px;">
+      <span style="color:var(--mut);font-weight:700;">Webhook secret</span>
+      <span class="mono lf-secret-value" style="color:var(--fg);flex:1;text-align:right;margin-right:8px;">{{ p.webhook_secret_mask if p.has_webhook_secret else 'not set' }}</span>
+      {% if p.has_webhook_secret %}<button type="button" class="lf-pay-reveal" data-reveal="/admin/payment-providers/{{ p.id }}/reveal" data-field="webhook_secret" data-mask="{{ p.webhook_secret_mask }}" style="border:1px solid var(--line);border-radius:8px;background:var(--surf);color:var(--fg);min-height:30px;padding:4px 9px;cursor:pointer;">Reveal</button>{% endif %}
+    </div>
+  </div>
+
+  {% if p.last_test_status %}
+  <div class="lf-ws-note" style="color:{{ 'var(--ok)' if p.last_test_status == 'ok' else 'var(--bad)' }};">
+    {{ 'Gateway reachable' if p.last_test_status == 'ok' else 'Last test failed' }} &bull; {{ p.last_tested_at }}
+    <div style="color:var(--mut);margin-top:2px;">{{ p.last_test_message }}</div>
+  </div>
+  {% endif %}
+
+  <div class="lf-ws-actions">
+    <form method="post" action="/admin/payment-providers/{{ p.id }}/test" style="margin:0;">
+      <button type="submit" class="lf-btn lf-ghost" style="min-height:38px;padding:8px 12px;">Test gateway</button>
+    </form>
+    <button type="button" class="lf-btn lf-ghost" onclick="lfTogglePayEdit('{{ p.id }}')" style="min-height:38px;padding:8px 12px;">Edit credentials</button>
+    <a href="/admin/payments" class="lf-btn lf-ghost" style="min-height:38px;padding:8px 12px;text-decoration:none;">View transactions</a>
+  </div>
+
+  <div id="lf-pay-{{ p.id }}" hidden style="border-top:1px solid var(--line);padding-top:14px;">
+    <form method="post" action="/admin/payment-providers/{{ p.id }}/edit" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+      <label class="lf-field">Name <input class="lf-in" name="display_name" value="{{ p.name }}" required></label>
+      <label class="lf-field">Base URL <input class="lf-in" name="base_url" value="{{ p.base_url }}"></label>
+      <label class="lf-field">{{ key_label }} <input class="lf-in" name="key_id" type="password" placeholder="{{ p.secret_mask or 'new ' ~ key_label|lower }}" autocomplete="new-password"></label>
+      <label class="lf-field">{{ secret_label }} <input class="lf-in" name="key_secret" type="password" placeholder="{{ p.api_secret_mask or 'unchanged' }}" autocomplete="new-password"></label>
+      <label class="lf-field">Webhook secret <input class="lf-in" name="webhook_secret" type="password" placeholder="{{ p.webhook_secret_mask or 'unchanged' }}" autocomplete="new-password"></label>
+      <input type="hidden" name="config_json" value="{{ p.config_json|tojson }}">
+      <label class="lf-check" style="display:flex;align-items:center;gap:8px;"><input type="checkbox" name="enabled" value="on" {{ 'checked' if p.enabled else '' }}> Enabled</label>
+      <label class="lf-check" style="display:flex;align-items:center;gap:8px;"><input type="checkbox" name="is_default" value="on" {{ 'checked' if p.is_default else '' }}> Use as default gateway</label>
+      <button type="submit" class="lf-btn lf-primary-btn" style="align-self:end;">Save credentials</button>
+    </form>
+  </div>
+</div>
+{% endmacro %}
+
+{% block content %}
+<div class="lf-view lf-workspace lf-workspace-gateway" style="display:flex;flex-direction:column;gap:20px;">
+
+  <div class="lf-ws-hero">
+    <div>
+      <div class="lf-section-label">CHECKOUT CONFIGURATION</div>
+      <h2>Gateway setup</h2>
+      <p>Razorpay and Stripe are separate gateways. Both can be enabled, tested and used at the same time. Credentials stay in the encrypted vault and are never shown on the public site.</p>
+    </div>
+    <div class="lf-ws-steps">
+      <span class="lf-ws-step"><b>1</b>Add keys</span>
+      <span class="lf-ws-step"><b>2</b>Set webhook</span>
+      <span class="lf-ws-step"><b>3</b>Test</span>
+      <span class="lf-ws-step"><b>4</b>Take payments</span>
+    </div>
+  </div>
+
+  <div class="lf-ws-grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));">
+    <div class="lf-ws-card">
+      <div class="lf-section-label">RAZORPAY SETUP</div>
+      <div style="display:flex;flex-direction:column;gap:9px;font-size:13px;color:var(--mut);">
+        <div><span class="lf-ws-dot {{ 'on' if providers|selectattr('key','equalto','razorpay')|selectattr('has_secret')|list else '' }}"></span> &nbsp;Key ID stored</div>
+        <div><span class="lf-ws-dot {{ 'on' if providers|selectattr('key','equalto','razorpay')|selectattr('has_api_secret')|list else '' }}"></span> &nbsp;Key secret stored</div>
+        <div><span class="lf-ws-dot {{ 'on' if providers|selectattr('key','equalto','razorpay')|selectattr('has_webhook_secret')|list else '' }}"></span> &nbsp;Webhook secret stored</div>
+        <div><span class="lf-ws-dot {{ 'on' if gateway_configs.get('razorpay') and gateway_configs['razorpay'].configured else '' }}"></span> &nbsp;Checkout {{ 'ready' if gateway_configs.get('razorpay') and gateway_configs['razorpay'].configured else 'not configured' }}</div>
+        <div class="mono" id="lf-webhook-razorpay" style="padding:9px;border:1px dashed var(--line);border-radius:9px;background:var(--bg);color:var(--fg);font-size:11px;overflow-wrap:anywhere;">{{ webhook_urls.get('razorpay') }}</div>
+        <div><button type="button" class="lf-btn lf-ghost" onclick="lfCopyWebhook('lf-webhook-razorpay')" style="min-height:34px;padding:6px 10px;">Copy URL</button></div>
+      </div>
+    </div>
+    <div class="lf-ws-card">
+      <div class="lf-section-label">STRIPE SETUP</div>
+      <div style="display:flex;flex-direction:column;gap:9px;font-size:13px;color:var(--mut);">
+        <div><span class="lf-ws-dot {{ 'on' if providers|selectattr('key','equalto','stripe')|selectattr('has_secret')|list else '' }}"></span> &nbsp;Secret key stored</div>
+        <div><span class="lf-ws-dot {{ 'on' if providers|selectattr('key','equalto','stripe')|selectattr('has_api_secret')|list else '' }}"></span> &nbsp;Publishable key stored</div>
+        <div><span class="lf-ws-dot {{ 'on' if providers|selectattr('key','equalto','stripe')|selectattr('has_webhook_secret')|list else '' }}"></span> &nbsp;Webhook secret stored</div>
+        <div><span class="lf-ws-dot {{ 'on' if gateway_configs.get('stripe') and gateway_configs['stripe'].configured else '' }}"></span> &nbsp;Checkout {{ 'ready' if gateway_configs.get('stripe') and gateway_configs['stripe'].configured else 'not configured' }}</div>
+        <div>Webhook endpoint: <span class="mono">/billing/webhook/stripe</span></div>
+        <div class="mono" id="lf-webhook-stripe" style="padding:9px;border:1px dashed var(--line);border-radius:9px;background:var(--bg);color:var(--fg);font-size:11px;overflow-wrap:anywhere;">{{ webhook_urls.get('stripe') }}</div>
+        <div><button type="button" class="lf-btn lf-ghost" onclick="lfCopyWebhook('lf-webhook-stripe')" style="min-height:34px;padding:6px 10px;">Copy URL</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="lf-ws-section-title">
+    <h3>Configured gateways</h3>
+    <span>{{ billing.provider_name }} is the default &bull; event IDs are deduplicated automatically</span>
+  </div>
+  <div class="lf-ws-grid">
+    {% for p in providers %}
+      {{ gateway_card(p) }}
+    {% else %}
+      <div class="lf-ws-empty">No payment gateways found. Open any admin page once to seed Razorpay and Stripe.</div>
+    {% endfor %}
+  </div>
+</div>
+
+<script>
+function lfTogglePayEdit(id){const el=document.getElementById('lf-pay-'+id);el.hidden=!el.hidden;}
+function lfCopyWebhook(id){
+  const el=document.getElementById(id);
+  if (!el || !navigator.clipboard) return;
+  navigator.clipboard.writeText(el.textContent.trim()).then(
+    ()=>lfShowToast('ok','Webhook URL copied','Add this URL to your gateway settings.'),
+    ()=>lfShowToast('bad','Copy failed','Select the URL and copy it manually.')
+  );
+}
+document.querySelectorAll('.lf-pay-reveal').forEach(button=>{
+  const restore=()=>{
+    const span=button.parentElement.querySelector('.lf-secret-value');
+    if (span) { span.textContent=button.dataset.mask||'not set'; span.classList.remove('revealed'); }
+  };
+  const reveal=()=>{
+    const body=new URLSearchParams({field:button.dataset.field});
+    fetch(button.dataset.reveal,{method:'POST',body,headers:{'X-Requested-With':'fetch'}})
+      .then(r=>r.json().then(data=>({ok:r.ok,data})))
+      .then(result=>{
+        if (!result.ok) { if (!lfToastPayload(result.data)) lfShowToast('bad','Reveal failed','Could not load credential.'); return; }
+        const span=button.parentElement.querySelector('.lf-secret-value');
+        if (span && result.data.secret) { span.textContent=result.data.secret; span.classList.add('revealed'); }
+      }).catch(()=>lfShowToast('bad','Reveal failed','Could not load credential.'));
+  };
+  button.addEventListener('mouseenter',reveal);
+  button.addEventListener('focus',reveal);
+  button.addEventListener('mouseleave',restore);
+  button.addEventListener('blur',restore);
+});
+</script>
+{% endblock %}

@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.services.llm import LLMError, call_json
+from app.services.llm import LLMError, call_json_with_failover
 from app.schemas.lead_plan import LeadPlan
 
 PRO_SOURCE_NAMES = {"places"}
@@ -23,7 +23,7 @@ def _rule_based(query: str) -> LeadPlan:
     )
 
 
-async def plan_query(query: str, *, features: dict | None = None) -> LeadPlan:
+async def plan_query(query: str, *, features: dict | None = None, db=None) -> LeadPlan:
     features = features or {}
     allowed = set(features.get("sources", ["apollo", "websearch"]))
     system = (
@@ -31,8 +31,11 @@ async def plan_query(query: str, *, features: dict | None = None) -> LeadPlan:
         'Keys: sources (list of "apollo"|"websearch"|"places"), filters {titles, locations, employee_range, keywords, industries}, '
         "target_count (1-500), notes. Output ONLY JSON."
     )
+    # The planner uses the same rotated/failing-over AI pool as scoring. Jobs
+    # pass their db session so a vault-configured provider wins over legacy
+    # .env settings.
     try:
-        result = await call_json(system, query, LeadPlan)
+        result = await call_json_with_failover(system, query, LeadPlan, db=db)
         plan = result.obj
     except (LLMError, Exception):
         plan = None

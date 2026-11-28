@@ -13,17 +13,25 @@ from app.auth.deps import require_admin
 from app.config import settings
 from app.db import get_db
 from app.models import (
-    AuditLog, BlogPost, EmailTemplate, Job, JobStatus, Membership, Organization,
-    NotificationSetting, Plan, ProviderConfig, SiteSetting, Subscription, SubStatus, User,
+    AuditLog, BlogPost, CreditLedger, CreditPackage, EmailTemplate, Job, JobStatus,
+    Membership, Organization, NotificationSetting, Payment, Plan, ProviderConfig,
+    SiteSetting, Subscription, SubStatus, User, WebhookEvent,
 )
+from app.pagination import normalize_page, paginate, page_url as build_page_url
 from app.services.cms import field_specs, get_cms, nested_update, parse_field, save_group
+from app.services.markdown import render_markdown
 from app.services.crypto import encrypt_secret
 from app.services.notifications import (
     DEFAULT_EVENTS, ensure_notification_defaults, get_events, get_templates,
     render_template, smtp_config, variables_for,
 )
+from app.services import payments as payments_service
 from app.services.provider_tests import fetch_models, test_provider
-from app.services.provider_vault import ensure_provider_defaults, provider_view
+from app.services.provider_vault import (
+    AI_PROVIDER_KINDS, PAYMENT_PROVIDER_KINDS, _SECRET_CONFIG_KEYS,
+    ensure_provider_defaults, is_ai_provider, is_email_provider, is_lead_provider,
+    is_payment_provider, provider_requires_key, provider_view, resolve_default_llm,
+)
 from app.services.quota import add_credits, get_credits
 from app.responses import not_found, redirect_with_toast, toast_payload
 
@@ -60,6 +68,7 @@ _CMS_GROUP_META = {
     "faq": ("FAQ Section", "Common questions and answers for prospects."),
     "final_cta": ("Final CTA", "Closing call-to-action block at the bottom of the page."),
     "blog": ("Blog Section", "Heading and subheading for the public blog index."),
+    "legal": ("Legal Pages", "Privacy policy and terms copy shown at /privacy and /terms."),
     "footer": ("Footer", "Footer blurb, links and copyright line."),
 }
 
@@ -114,7 +123,11 @@ def _unique_slug(db: Session, base: str, exclude_id: int | None = None) -> str:
 
 
 def _blog_form_data(form) -> dict:
-    published = str(form.get("is_published", "")).lower() in {"1", "on", "true", "yes"}
+    publish_action = form.get("publish_action")
+    if publish_action is not None:
+        published = str(publish_action).lower() == "publish"
+    else:
+        published = str(form.get("is_published", "")).lower() in {"1", "on", "true", "yes"}
     return {
         "title": str(form.get("title") or "").strip(),
         "slug": str(form.get("slug") or "").strip(),
@@ -191,23 +204,30 @@ def admin_overview(
             "delay": round((5 - i) * 0.1, 2),
         })
 
-    # MRR Line chart data
+    # Revenue line chart from real, successful Payment rows (no sample data).
+    revenue_months = payments_service.payment_metrics(db)["by_month"]
+    peak = max([month["amount"] for month in revenue_months] or [0]) or 1
+    points = []
+    for index, month in enumerate(revenue_months):
+        x = 60 + index * 92
+        y = 190 - int(month["amount"] / peak * 140)
+        points.append({"x": x, "y": y, "w": month["label"], "t": f"₹{month['amount']:,}"})
+    line_d = " ".join(
+        f"{'M' if index == 0 else 'L'} {point['x']},{point['y']}"
+        for index, point in enumerate(points)
+    )
+    area_d = f"M {points[0]['x']},210 " + " ".join(
+        f"L {point['x']},{point['y']}" for point in points
+    ) + f" L {points[-1]['x']},210 Z"
     mrr_line = {
-        "points": [
-            {"x": 60, "y": 180, "w": "May", "t": f"₹{mrr // 4}"},
-            {"x": 160, "y": 150, "w": "Jun", "t": f"₹{mrr // 3}"},
-            {"x": 260, "y": 120, "w": "Jul", "t": f"₹{mrr // 2}"},
-            {"x": 360, "y": 90, "w": "Aug", "t": f"₹{int(mrr * 0.75)}"},
-            {"x": 460, "y": 60, "w": "Sep", "t": f"₹{mrr}"},
-            {"x": 520, "y": 50, "w": "Oct", "t": f"₹{mrr}"},
-        ],
-        "line_d": "M 60,180 L 160,150 L 260,120 L 360,90 L 460,60 L 520,50",
-        "area_d": "M 40,210 L 60,180 L 160,150 L 260,120 L 360,90 L 460,60 L 520,50 L 520,210 Z",
+        "points": points,
+        "line_d": line_d,
+        "area_d": area_d,
         "grid": [
-            {"y": 50, "ty": 54, "l": f"₹{mrr or 1000}"},
-            {"y": 120, "ty": 124, "l": f"₹{(mrr or 1000) // 2}"},
-            {"y": 190, "ty": 194, "l": "₹0"}
-        ]
+            {"y": 50, "ty": 54, "l": f"₹{peak:,}"},
+            {"y": 120, "ty": 124, "l": f"₹{peak // 2:,}"},
+            {"y": 190, "ty": 194, "l": "₹0"},
+        ],
     }
 
     # Needs attention list (failed jobs)
@@ -284,6 +304,7 @@ def admin_users(
     q: str | None = None,
     plan_filter: str | None = None,
     page: int = 1,
+    per_page: int = 10,
     db: Session = Depends(get_db),
 ):
     query = db.query(User).order_by(User.created_at.desc())
@@ -302,11 +323,12 @@ def admin_users(
             ]
             query = query.filter(User.id.in_(matching_user_ids))
 
-    PAGE_SIZE = 6
-    total_users = query.count()
-    total_pages = max(1, (total_users + PAGE_SIZE - 1) // PAGE_SIZE) if total_users > 0 else 1
-    page = max(1, min(page, total_pages))
-    users = query.offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE).all()
+    paging = paginate(query, page, per_page)
+    users = paging["rows"]
+    total_users = paging["total"]
+    page = paging["page"]
+    total_pages = paging["total_pages"]
+    per_page = paging["per_page"]
 
     orgs = db.query(Organization).all()
     plans = db.query(Plan).all()
@@ -323,10 +345,6 @@ def admin_users(
         org_credits[o.id] = get_credits(o.id, db)
         org_plan[o.id] = plan.name if plan else "trial"
 
-    start_idx = (page - 1) * PAGE_SIZE + 1 if total_users > 0 else 0
-    end_idx = min(page * PAGE_SIZE, total_users)
-    range_text = f"Showing {start_idx}-{end_idx} of {total_users} users"
-
     return _render(
         request,
         "admin/users.html",
@@ -337,8 +355,10 @@ def admin_users(
         total_users=total_users,
         page=page,
         total_pages=total_pages,
-        page_size=PAGE_SIZE,
-        range_text=range_text,
+        per_page=per_page,
+        range_text=paging["range_text"],
+        base_url=build_page_url("/admin/users", {"q": q, "plan_filter": plan_filter}),
+        filters={"q": q or "", "plan_filter": plan_filter or ""},
         q=q or "",
         plan_filter=plan_filter or "all",
         orgs=orgs,
@@ -433,9 +453,20 @@ def admin_change_plan(
 def admin_jobs(
     request: Request,
     user=Depends(require_admin),
+    page: int = 1,
+    per_page: int = 10,
+    status: str | None = None,
     db: Session = Depends(get_db),
 ):
-    jobs = db.query(Job).order_by(Job.created_at.desc()).limit(100).all()
+    status_filter = (status or "").strip().lower()
+    query = db.query(Job).order_by(Job.created_at.desc())
+    if status_filter and status_filter != "all":
+        try:
+            query = query.filter(Job.status == JobStatus(status_filter))
+        except ValueError:
+            status_filter = ""
+    paging = paginate(query, page, per_page)
+    jobs = paging["rows"]
     orgs = {o.id: o.name for o in db.query(Organization).all()}
     return _render(
         request,
@@ -445,6 +476,13 @@ def admin_jobs(
         page_sub=f"Monitoring background sourcing and enrichment jobs across {len(orgs)} organizations",
         jobs=jobs,
         orgs=orgs,
+        page=paging["page"],
+        total_pages=paging["total_pages"],
+        per_page=paging["per_page"],
+        range_text=paging["range_text"],
+        base_url=build_page_url("/admin/jobs", {"status": status_filter}),
+        filters={"status": status_filter},
+        status_filter=status_filter,
         settings=settings,
         user=user,
     )
@@ -585,20 +623,77 @@ def _json_object(value: str | None) -> dict:
     return parsed if isinstance(parsed, dict) else {}
 
 
+def _merge_provider_config(row: ProviderConfig, submitted: dict) -> dict:
+    """Keep real secret config values when a form echoes a masked placeholder."""
+    existing = dict(row.config_json or {})
+    merged: dict = {}
+    for key, value in submitted.items():
+        masked = isinstance(value, str) and ("•" in value or value == "Not configured")
+        if key.lower() in _SECRET_CONFIG_KEYS and masked:
+            if key in existing:
+                merged[key] = existing[key]
+            continue
+        merged[key] = value
+    for key, value in existing.items():
+        if key.lower() in _SECRET_CONFIG_KEYS and key not in merged:
+            merged[key] = value
+    return merged
+
+
 def _apply_provider_form(row: ProviderConfig, *, key: str, name: str, kind: str, category: str,
                          base_url: str, model: str, api_key: str, config_json: str,
-                         enabled: str, is_public: str) -> None:
+                         enabled: str, is_public: str, is_default: str | None = None,
+                         api_secret: str = "", webhook_secret: str = "") -> None:
     row.key = key.strip().lower()
     row.display_name = name.strip() or row.display_name
     row.kind = kind.strip() or "custom"
     row.category = category.strip() or "General"
     row.base_url = base_url.strip() or None
     row.model = model.strip() or None
-    row.config_json = _json_object(config_json)
+    row.config_json = _merge_provider_config(row, _json_object(config_json))
     row.enabled = _flag(enabled)
     row.is_public = _flag(is_public)
+    if is_default is not None:
+        row.is_default = _flag(is_default)
     if api_key.strip():
         row.secret_ciphertext = encrypt_secret(api_key.strip())
+    if api_secret.strip():
+        row.secondary_secret_ciphertext = encrypt_secret(api_secret.strip())
+    if webhook_secret.strip():
+        row.webhook_secret_ciphertext = encrypt_secret(webhook_secret.strip())
+
+
+def _apply_key_requirement(
+    row: ProviderConfig, *, requires_api_key: str, is_public: str
+) -> None:
+    """Store an API key only for sources that actually require one."""
+    config = dict(row.config_json or {})
+    needs_key = _flag(requires_api_key) and not _flag(is_public)
+    config["requires_api_key"] = needs_key
+    row.config_json = config
+    if not needs_key:
+        row.secret_ciphertext = None
+
+
+def _provider_page(row: ProviderConfig) -> str:
+    """Where a provider is managed, so concerns never leak into each other."""
+    if is_ai_provider(row):
+        return "/admin/ai-providers"
+    if is_payment_provider(row):
+        return "/admin/payment-providers"
+    if is_email_provider(row):
+        return "/admin/notifications"
+    return "/admin/providers"
+
+
+def _guard_provider_page(row: ProviderConfig, target: str):
+    """Return a redirect when a provider belongs to a different admin page."""
+    page = _provider_page(row)
+    if page != target:
+        return redirect_with_toast(
+            page, "Manage this provider on its dedicated settings page.", "info", "Wrong provider page"
+        )
+    return None
 
 
 @router.get("/admin/providers")
@@ -609,13 +704,18 @@ def admin_providers(
 ):
     ensure_provider_defaults(db)
     db.commit()
-    rows = db.query(ProviderConfig).order_by(ProviderConfig.category, ProviderConfig.display_name).all()
+    rows = [
+        row for row in db.query(ProviderConfig).order_by(
+            ProviderConfig.category, ProviderConfig.display_name
+        ).all()
+        if is_lead_provider(row)
+    ]
     return _render(
         request,
         "admin/providers.html",
         active_page="providers",
         page_title="Provider Vault",
-        page_sub="Encrypted credentials, safe connection tests and public directory providers",
+        page_sub="Lead sources, enrichment and free public directories — AI, payments and email have their own pages",
         providers=[provider_view(row) for row in rows],
         settings=settings,
         user=user,
@@ -635,9 +735,22 @@ def admin_new_provider(
     config_json: str = Form("{}"),
     enabled: str = Form("on"),
     is_public: str = Form(""),
+    requires_api_key: str = Form("on"),
     user=Depends(require_admin),
     db: Session = Depends(get_db),
 ):
+    if kind.strip().lower() in AI_PROVIDER_KINDS:
+        return redirect_with_toast(
+            "/admin/ai-providers", "AI providers are managed in the AI Engine.", "info", "Wrong provider page"
+        )
+    if kind.strip().lower() in PAYMENT_PROVIDER_KINDS:
+        return redirect_with_toast(
+            "/admin/payment-providers", "Gateways are configured in Gateway Setup.", "info", "Wrong provider page"
+        )
+    if kind.strip().lower() in {"email", "smtp"}:
+        return redirect_with_toast(
+            "/admin/notifications", "SMTP is configured under Notifications.", "info", "Wrong provider page"
+        )
     clean_key = re.sub(r"[^a-z0-9_-]", "-", key.strip().lower())
     if not clean_key or db.query(ProviderConfig).filter(ProviderConfig.key == clean_key).first():
         return redirect_with_toast("/admin/providers", "Use a unique key.", "warn", "Provider not added")
@@ -645,6 +758,9 @@ def admin_new_provider(
     _apply_provider_form(row, key=clean_key, name=display_name, kind=kind, category=category,
                          base_url=base_url, model=model, api_key=api_key,
                          config_json=config_json, enabled=enabled, is_public=is_public)
+    _apply_key_requirement(
+        row, requires_api_key=requires_api_key, is_public=is_public
+    )
     db.add(row)
     _audit(db, user.id, "create_provider", clean_key, {"kind": row.kind, "custom": True})
     db.commit()
@@ -664,15 +780,22 @@ def admin_edit_provider(
     config_json: str = Form("{}"),
     enabled: str = Form("on"),
     is_public: str = Form(""),
+    requires_api_key: str = Form("on"),
     user=Depends(require_admin),
     db: Session = Depends(get_db),
 ):
     row = db.get(ProviderConfig, pid)
     if not row:
         return not_found(request)
+    guard = _guard_provider_page(row, "/admin/providers")
+    if guard:
+        return guard
     _apply_provider_form(row, key=row.key, name=display_name, kind=kind, category=category,
                          base_url=base_url, model=model, api_key=api_key,
                          config_json=config_json, enabled=enabled, is_public=is_public)
+    _apply_key_requirement(
+        row, requires_api_key=requires_api_key, is_public=is_public
+    )
     _audit(db, user.id, "edit_provider", row.key, {"kind": row.kind})
     db.commit()
     return redirect_with_toast("/admin/providers", display_name, "ok", "Provider saved")
@@ -688,6 +811,9 @@ def admin_delete_provider(
     row = db.get(ProviderConfig, pid)
     if not row:
         return not_found(request)
+    guard = _guard_provider_page(row, "/admin/providers")
+    if guard:
+        return guard
     if not row.is_custom:
         return redirect_with_toast("/admin/providers", "System providers cannot be deleted; disable it instead.", "warn", "Built-in provider")
     key = row.key
@@ -707,6 +833,9 @@ def admin_test_provider(
     row = db.get(ProviderConfig, pid)
     if not row:
         return not_found(request)
+    guard = _guard_provider_page(row, "/admin/providers")
+    if guard:
+        return guard
     ok, message = test_provider(db, row)
     row.last_test_status = "ok" if ok else "failed"
     row.last_test_message = message
@@ -728,6 +857,11 @@ def admin_reveal_provider(
             {"secret": "", **toast_payload("bad", "That provider was not found.", "Reveal failed")},
             status_code=404,
         )
+    if _provider_page(row) != "/admin/providers":
+        return JSONResponse(
+            {"secret": "", **toast_payload("bad", "Use the dedicated provider settings page.", "Reveal failed")},
+            status_code=400,
+        )
     from app.services.crypto import decrypt_secret
     _audit(db, user.id, "reveal_provider", row.key, {})
     db.commit()
@@ -747,6 +881,442 @@ def admin_provider_models(
             status_code=404,
         )
     return JSONResponse({"models": fetch_models(db, row)})
+
+
+# ── AI providers (separate from lead sources) ────────────────────────────
+
+def _set_default_provider(db: Session, row: ProviderConfig, rows: list[ProviderConfig]) -> None:
+    """Ensure exactly one provider per concern is marked as the default."""
+    if not row.is_default:
+        return
+    for other in rows:
+        if other.id != row.id and other.is_default:
+            other.is_default = False
+
+
+@router.get("/admin/ai-providers")
+def admin_ai_providers(
+    request: Request,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    ensure_provider_defaults(db)
+    db.commit()
+    rows = [
+        row for row in db.query(ProviderConfig).order_by(ProviderConfig.id).all()
+        if is_ai_provider(row)
+    ]
+    views = [provider_view(row) for row in rows]
+    default = resolve_default_llm(db)
+    default_key = getattr(default, "key", None)
+
+    # The UI manages exactly one provider. Other configured rows can exist via
+    # API/legacy installs and still rotate behind the scenes, but they are not
+    # offered as a second editable provider here. Selection is read-only: a GET
+    # must not silently rewrite which vault row is the default.
+    selected = next((view for view in views if view["is_default"]), None)
+    if selected is None and default_key:
+        selected = next((view for view in views if view["key"] == default_key), None)
+    if selected is None and views:
+        selected = views[0]
+    if selected:
+        default_key = selected["key"]
+
+    return _render(
+        request,
+        "admin/ai_providers.html",
+        active_page="ai_providers",
+        page_title="AI Engine",
+        page_sub="One editable provider powers both planning and scoring; extra configured models rotate automatically",
+        providers=views,
+        provider=selected,
+        default_key=default_key,
+        pool_size=len(views),
+        settings=settings,
+        user=user,
+    )
+
+
+@router.post("/admin/ai-providers/new")
+def admin_new_ai_provider(
+    request: Request,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """The AI Engine manages one provider; extra providers come from the vault/API."""
+    return redirect_with_toast(
+        "/admin/ai-providers",
+        "The AI Engine has one editable provider. Additional vault providers rotate automatically.",
+        "info",
+        "Single AI provider",
+    )
+
+
+@router.post("/admin/ai-providers/{pid}/edit")
+def admin_edit_ai_provider(
+    request: Request,
+    pid: int,
+    display_name: str = Form(...),
+    base_url: str = Form(""),
+    model: str = Form(""),
+    api_key: str = Form(""),
+    config_json: str = Form("{}"),
+    enabled: str = Form("on"),
+    is_default: str = Form(""),
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(ProviderConfig, pid)
+    if not row:
+        return not_found(request)
+    guard = _guard_provider_page(row, "/admin/ai-providers")
+    if guard:
+        return guard
+    _apply_provider_form(
+        row, key=row.key, name=display_name, kind=row.kind if row.kind in AI_PROVIDER_KINDS else "llm",
+        category="AI", base_url=base_url, model=model, api_key=api_key,
+        config_json=config_json, enabled=enabled, is_public="", is_default=is_default,
+    )
+    db.flush()
+    _set_default_provider(db, row, [r for r in db.query(ProviderConfig).all() if is_ai_provider(r)])
+    _audit(db, user.id, "edit_ai_provider", row.key, {"default": row.is_default})
+    db.commit()
+    return redirect_with_toast("/admin/ai-providers", display_name, "ok", "AI provider saved")
+
+
+@router.post("/admin/ai-providers/{pid}/delete")
+def admin_delete_ai_provider(
+    request: Request,
+    pid: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Deleting a second AI provider from this UI is not part of the workflow."""
+    return redirect_with_toast(
+        "/admin/ai-providers",
+        "The AI Engine keeps one managed provider. Disable vault providers instead of deleting them here.",
+        "info",
+        "Single AI provider",
+    )
+
+
+@router.post("/admin/ai-providers/{pid}/test")
+def admin_test_ai_provider(
+    request: Request,
+    pid: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(ProviderConfig, pid)
+    if not row:
+        return not_found(request)
+    guard = _guard_provider_page(row, "/admin/ai-providers")
+    if guard:
+        return guard
+    ok, message = test_provider(db, row)
+    row.last_test_status = "ok" if ok else "failed"
+    row.last_test_message = message
+    row.last_tested_at = datetime.now(timezone.utc)
+    _audit(db, user.id, "test_ai_provider", row.key, {"result": "ok" if ok else "failed"})
+    db.commit()
+    return redirect_with_toast("/admin/ai-providers", message, "ok" if ok else "warn", f"{row.display_name}: {'Connected' if ok else 'Failed'}")
+
+
+@router.post("/admin/ai-providers/{pid}/models")
+def admin_ai_provider_models(
+    pid: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(ProviderConfig, pid)
+    if not row or not is_ai_provider(row):
+        return JSONResponse(
+            {"models": [], **toast_payload("bad", "That AI provider was not found.", "Model fetch failed")},
+            status_code=404,
+        )
+    return JSONResponse({"models": fetch_models(db, row)})
+
+
+@router.post("/admin/ai-providers/{pid}/reveal")
+def admin_reveal_ai_provider(
+    pid: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(ProviderConfig, pid)
+    if not row or not is_ai_provider(row):
+        return JSONResponse(
+            {"secret": "", **toast_payload("bad", "That AI provider was not found.", "Reveal failed")},
+            status_code=404,
+        )
+    from app.services.crypto import decrypt_secret
+
+    _audit(db, user.id, "reveal_ai_provider", row.key, {})
+    db.commit()
+    return JSONResponse({"secret": decrypt_secret(row.secret_ciphertext) or ""})
+
+
+# ── Payment providers ─────────────────────────────────────────────────────
+
+@router.get("/admin/payment-providers")
+def admin_payment_providers(
+    request: Request,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    ensure_provider_defaults(db)
+    db.commit()
+    rows = [row for row in db.query(ProviderConfig).all() if is_payment_provider(row)]
+    rows.sort(key=lambda row: (row.key != "razorpay", row.key != "stripe", row.id or 0))
+    config = payments_service.billing_config(db)
+    if rows and not any(row.is_default for row in rows):
+        for row in rows:
+            row.is_default = row.key == config.provider
+        db.commit()
+    views = [provider_view(row) for row in rows]
+    gateway_configs = {
+        row.key: payments_service.billing_config(db, provider_key=row.key) for row in rows
+    }
+    origin = f"{request.url.scheme}://{request.url.netloc}"
+    return _render(
+        request,
+        "admin/payment_providers.html",
+        active_page="payment_providers",
+        page_title="Gateway Setup",
+        page_sub="Razorpay and Stripe can both be enabled, tested and used for live checkout",
+        providers=views,
+        gateway_configs=gateway_configs,
+        webhook_urls={
+            "razorpay": f"{origin}/billing/webhook",
+            "stripe": f"{origin}/billing/webhook/stripe",
+        },
+        billing=config,
+        settings=settings,
+        user=user,
+    )
+
+
+@router.post("/admin/payment-providers/new")
+def admin_new_payment_provider(
+    request: Request,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Gateway Setup is limited to the two supported payment providers."""
+    return redirect_with_toast(
+        "/admin/payment-providers",
+        "Gateway Setup manages Razorpay and Stripe only.",
+        "info",
+        "Fixed gateways",
+    )
+
+
+@router.post("/admin/payment-providers/{pid}/edit")
+def admin_edit_payment_provider(
+    request: Request,
+    pid: int,
+    display_name: str = Form(...),
+    base_url: str = Form(""),
+    key_id: str = Form(""),
+    key_secret: str = Form(""),
+    webhook_secret: str = Form(""),
+    config_json: str = Form("{}"),
+    enabled: str = Form("on"),
+    is_default: str = Form(""),
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(ProviderConfig, pid)
+    if not row:
+        return not_found(request)
+    guard = _guard_provider_page(row, "/admin/payment-providers")
+    if guard:
+        return guard
+    _apply_provider_form(
+        row, key=row.key, name=display_name, kind="payment", category="Payments",
+        base_url=base_url, model="", api_key=key_id, config_json=config_json,
+        enabled=enabled, is_public="", is_default=is_default,
+        api_secret=key_secret, webhook_secret=webhook_secret,
+    )
+    db.flush()
+    _set_default_provider(db, row, [r for r in db.query(ProviderConfig).all() if is_payment_provider(r)])
+    _audit(db, user.id, "edit_payment_provider", row.key, {"default": row.is_default})
+    db.commit()
+    return redirect_with_toast("/admin/payment-providers", display_name, "ok", "Payment provider saved")
+
+
+@router.post("/admin/payment-providers/{pid}/test")
+def admin_test_payment_provider(
+    request: Request,
+    pid: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(ProviderConfig, pid)
+    if not row:
+        return not_found(request)
+    guard = _guard_provider_page(row, "/admin/payment-providers")
+    if guard:
+        return guard
+    ok, message = test_provider(db, row)
+    row.last_test_status = "ok" if ok else "failed"
+    row.last_test_message = message
+    row.last_tested_at = datetime.now(timezone.utc)
+    _audit(db, user.id, "test_payment_provider", row.key, {"result": "ok" if ok else "failed"})
+    db.commit()
+    return redirect_with_toast("/admin/payment-providers", message, "ok" if ok else "warn", f"{row.display_name}: {'Connected' if ok else 'Failed'}")
+
+
+@router.post("/admin/payment-providers/{pid}/reveal")
+def admin_reveal_payment_secret(
+    pid: int,
+    field: str = Form("key_id"),
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(ProviderConfig, pid)
+    if not row or not is_payment_provider(row):
+        return JSONResponse(
+            {"secret": "", **toast_payload("bad", "That payment provider was not found.", "Reveal failed")},
+            status_code=404,
+        )
+    from app.services.crypto import decrypt_secret
+
+    column = {
+        "key_id": row.secret_ciphertext,
+        "key_secret": row.secondary_secret_ciphertext,
+        "webhook_secret": row.webhook_secret_ciphertext,
+    }.get(field, row.secret_ciphertext)
+    _audit(db, user.id, "reveal_payment_secret", row.key, {"field": field})
+    db.commit()
+    return JSONResponse({"secret": decrypt_secret(column) or ""})
+
+
+# ── Payments & credit packages ────────────────────────────────────────────
+
+@router.get("/admin/payments")
+def admin_payments(
+    request: Request,
+    user=Depends(require_admin),
+    page: int = 1,
+    per_page: int = 10,
+    status: str | None = None,
+    q: str | None = None,
+    db: Session = Depends(get_db),
+):
+    payments_service.ensure_credit_packages(db)
+    db.commit()
+    status_filter = (status or "all").strip().lower()
+    query = db.query(Payment).order_by(Payment.created_at.desc())
+    if status_filter != "all":
+        query = query.filter(Payment.status == status_filter)
+    if q:
+        like = f"%{q}%"
+        org_ids = [row.id for row in db.query(Organization).filter(Organization.name.ilike(like)).all()]
+        conditions = [Payment.provider_payment_id.ilike(like), Payment.provider_order_id.ilike(like)]
+        if org_ids:
+            conditions.append(Payment.org_id.in_(org_ids))
+        query = query.filter(*conditions)
+    paging = paginate(query, page, per_page)
+    metrics = payments_service.payment_metrics(db)
+    packages = db.query(CreditPackage).order_by(CreditPackage.sort_order, CreditPackage.id).all()
+    webhook_events = db.query(WebhookEvent).order_by(WebhookEvent.created_at.desc()).limit(10).all()
+    return _render(
+        request,
+        "admin/payments.html",
+        active_page="payments",
+        page_title="Payments",
+        page_sub="Razorpay and Stripe collections, failures, webhook events and credit packages — 10 per page",
+        payments=paging["rows"],
+        metrics=metrics,
+        packages=packages,
+        webhook_events=webhook_events,
+        page=paging["page"],
+        total_pages=paging["total_pages"],
+        per_page=paging["per_page"],
+        range_text=paging["range_text"],
+        base_url=build_page_url("/admin/payments", {"q": q, "status": status_filter}),
+        filters={"q": q or "", "status": status_filter},
+        status_filter=status_filter,
+        q=q or "",
+        settings=settings,
+        user=user,
+    )
+
+
+@router.get("/admin/payments/{pid}")
+def admin_payment_detail(
+    request: Request,
+    pid: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    payment = db.get(Payment, pid)
+    if not payment:
+        return not_found(request)
+    ledger = db.query(CreditLedger).filter(CreditLedger.payment_id == pid).order_by(
+        CreditLedger.created_at.desc()
+    ).all()
+    events = (
+        db.query(WebhookEvent).filter(WebhookEvent.event_id == payment.webhook_event_id).all()
+        if payment.webhook_event_id else []
+    )
+    return _render(
+        request,
+        "admin/payment_detail.html",
+        active_page="payments",
+        page_title=f"Payment #{pid}",
+        page_sub="Order, credit grants and webhook processing details",
+        payment=payment,
+        ledger=ledger,
+        events=events,
+        settings=settings,
+        user=user,
+    )
+
+
+@router.post("/admin/payments/packages/{pid}/edit")
+def admin_edit_credit_package(
+    request: Request,
+    pid: int,
+    name: str = Form(...),
+    description: str = Form(""),
+    credits: int = Form(0),
+    price_inr: int = Form(0),
+    sort_order: int = Form(0),
+    is_active: str = Form(""),
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    package = db.get(CreditPackage, pid)
+    if not package:
+        return not_found(request)
+    package.name = name.strip() or package.name
+    package.description = description
+    package.credits = max(0, credits)
+    package.price_inr = max(0, price_inr)
+    package.sort_order = sort_order
+    package.is_active = _flag(is_active)
+    _audit(db, user.id, "edit_credit_package", str(pid), {"credits": package.credits, "price_inr": package.price_inr})
+    db.commit()
+    return redirect_with_toast("/admin/payments", package.name, "ok", "Credit package saved")
+
+
+@router.post("/admin/payments/packages/{pid}/toggle")
+def admin_toggle_credit_package(
+    request: Request,
+    pid: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    package = db.get(CreditPackage, pid)
+    if not package:
+        return not_found(request)
+    package.is_active = not package.is_active
+    _audit(db, user.id, "toggle_credit_package", str(pid), {"is_active": package.is_active})
+    db.commit()
+    state = "enabled" if package.is_active else "disabled"
+    return redirect_with_toast("/admin/payments", f"{package.name} is now {state}.", "ok", "Package updated")
 
 
 # ── Notifications ─────────────────────────────────────────────────────────
@@ -863,23 +1433,86 @@ def admin_preview_template(
 
 # ── Audit log ─────────────────────────────────────────────────────────────
 
+def _audit_query(db: Session, action_filter: str | None, q: str | None):
+    query = db.query(AuditLog)
+    if action_filter:
+        query = query.filter(AuditLog.action == action_filter)
+    if q:
+        like = f"%{q}%"
+        query = query.filter((AuditLog.action.ilike(like)) | (AuditLog.target.ilike(like)))
+    return query.order_by(AuditLog.created_at.desc())
+
+
 @router.get("/admin/audit")
 def admin_audit(
     request: Request,
     user=Depends(require_admin),
+    page: int = 1,
+    per_page: int = 10,
+    action: str | None = None,
+    q: str | None = None,
     db: Session = Depends(get_db),
 ):
-    logs = db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(100).all()
+    action_filter = (action or "").strip()
+    paging = paginate(_audit_query(db, action_filter, q), page, per_page)
+    actions = [
+        row[0] for row in db.query(AuditLog.action).distinct().order_by(AuditLog.action).all()
+    ]
     return _render(
         request,
         "admin/audit.html",
         active_page="audit",
         page_title="Audit Log",
         page_sub="Chronological record of administrative operations and security events",
-        logs=logs,
+        logs=paging["rows"],
+        page=paging["page"],
+        total_pages=paging["total_pages"],
+        per_page=paging["per_page"],
+        range_text=paging["range_text"],
+        base_url=build_page_url("/admin/audit", {"q": q, "action": action_filter}),
+        filters={"q": q or "", "action": action_filter},
+        q=q or "",
+        action_filter=action_filter,
+        actions=actions,
         settings=settings,
         user=user,
     )
+
+
+@router.post("/admin/audit/clear")
+def admin_clear_audit(
+    request: Request,
+    scope: str = Form("all"),
+    page: int = Form(1),
+    per_page: int = Form(10),
+    action: str = Form(""),
+    q: str = Form(""),
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    action_filter = (action or "").strip()
+    if scope == "page":
+        query = _audit_query(db, action_filter, q)
+        safe_page, safe_per_page, offset, _ = normalize_page(page, per_page, query.count())
+        rows = query.offset(offset).limit(safe_per_page).all()
+        ids = [row.id for row in rows]
+        deleted = (
+            db.query(AuditLog).filter(AuditLog.id.in_(ids)).delete(synchronize_session=False)
+            if ids else 0
+        )
+    else:
+        deleted = db.query(AuditLog).delete(synchronize_session=False)
+
+    _audit(
+        db,
+        user.id,
+        "clear_audit",
+        None,
+        {"deleted": deleted, "scope": scope, "page": page if scope == "page" else None},
+    )
+    db.commit()
+    target = build_page_url("/admin/audit", {"q": q, "action": action_filter})
+    return redirect_with_toast(target, f"Cleared {deleted} audit entries.", "ok", "Audit log cleared")
 
 
 # ── Site CMS ──────────────────────────────────────────────────────────────
@@ -946,20 +1579,68 @@ async def admin_save_cms(
 def admin_blog_list(
     request: Request,
     user=Depends(require_admin),
+    page: int = 1,
+    per_page: int = 10,
+    status: str | None = None,
+    q: str | None = None,
     db: Session = Depends(get_db),
 ):
-    posts = db.query(BlogPost).order_by(BlogPost.created_at.desc()).all()
-    count = len(posts)
+    status_filter = (status or "all").strip().lower()
+    if status_filter not in {"all", "published", "draft"}:
+        status_filter = "all"
+    query = db.query(BlogPost).order_by(BlogPost.created_at.desc())
+    if status_filter == "published":
+        query = query.filter(BlogPost.is_published.is_(True))
+    elif status_filter == "draft":
+        query = query.filter(BlogPost.is_published.is_(False))
+    if q:
+        like = f"%{q}%"
+        query = query.filter(
+            (BlogPost.title.ilike(like)) | (BlogPost.excerpt.ilike(like)) | (BlogPost.body.ilike(like))
+        )
+    paging = paginate(query, page, per_page)
+    count = paging["total"]
     return _render(
         request,
         "admin/blog_list.html",
         active_page="blog",
         page_title="Blog & Articles",
         page_sub=f"{count} article{'s' if count != 1 else ''} — manage drafts, publishing and metadata",
-        posts=posts,
+        posts=paging["rows"],
+        total_posts=count,
+        page=paging["page"],
+        total_pages=paging["total_pages"],
+        per_page=paging["per_page"],
+        range_text=paging["range_text"],
+        base_url=build_page_url("/admin/blog", {"q": q, "status": status_filter}),
+        filters={"q": q or "", "status": status_filter},
+        status_filter=status_filter,
+        q=q or "",
         settings=settings,
         user=user,
     )
+
+
+@router.post("/admin/blog/preview")
+async def admin_blog_preview(
+    request: Request,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.main import templates
+
+    form = await request.form()
+    body = str(form.get("body") or "")
+    context = {
+        "request": request,
+        "user": user,
+        "title": str(form.get("title") or ""),
+        "excerpt": str(form.get("excerpt") or ""),
+        "cover_url": str(form.get("cover_url") or ""),
+        "author": str(form.get("author") or ""),
+        "body_html": render_markdown(body),
+    }
+    return HTMLResponse(templates.get_template("admin/blog_preview.html").render(**context))
 
 
 @router.get("/admin/blog/new")

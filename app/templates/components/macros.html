@@ -157,58 +157,82 @@
 
 
 {# ── 7. PAGINATION ───────────────────────────────────────────────────────── #}
-{% macro pagination(page, total_pages, base_url="", hx_target=None, hx_push="true") %}
-{% if total_pages and total_pages > 1 %}
-<nav aria-label="Pagination" style="display:flex;align-items:center;justify-content:center;gap:8px;margin-top:20px;flex-wrap:wrap;">
-  {# Previous page button #}
-  {% if page > 1 %}
-    {% set prev_url = base_url ~ ('&' if '?' in base_url else '?') ~ 'page=' ~ (page - 1) %}
-    <a href="{{ prev_url }}"
-       {% if hx_target %}hx-get="{{ prev_url }}" hx-target="{{ hx_target }}" hx-push-url="{{ hx_push }}"{% endif %}
-       class="lf-btn lf-ghost" aria-label="Previous page"
-       style="width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);display:flex;align-items:center;justify-content:center;">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
-    </a>
-  {% else %}
-    <button disabled aria-disabled="true" class="lf-btn" aria-label="Previous page"
-       style="width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--mut);display:flex;align-items:center;justify-content:center;opacity:0.4;">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
-    </button>
+{% macro pagination(page, total_pages, base_url="", hx_target=None, hx_push="true", range_text=None, per_page=None, per_page_choices=None, params=None) %}
+{% set _sep = '&' if '?' in base_url else '?' %}
+{% set _per_page_suffix = ('&per_page=' ~ per_page) if per_page else '' %}
+{% set _choices = per_page_choices or [10] %}
+{% if (total_pages and total_pages > 1) or range_text or per_page %}
+<div class="lf-table-footer">
+  {% if range_text %}<span class="lf-table-range">{{ range_text }}</span>{% endif %}
+
+  {% if per_page %}
+  <form class="lf-per-page" method="get" action="{{ base_url }}" aria-label="Rows per page">
+    {% for key, value in (params or {}).items() %}
+      {% if value is not none and value != '' %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endif %}
+    {% endfor %}
+    <input type="hidden" name="page" value="1">
+    <label for="per-page-select">Rows</label>
+    <select id="per-page-select" name="per_page" onchange="this.form.submit()">
+      {% for choice in _choices %}
+      <option value="{{ choice }}" {{ 'selected' if choice|int == per_page|int else '' }}>{{ choice }}</option>
+      {% endfor %}
+    </select>
+  </form>
   {% endif %}
 
-  {# Page numbers #}
-  {% for p in range(1, total_pages + 1) %}
-    {% if p == 1 or p == total_pages or (p >= page - 2 and p <= page + 2) %}
-      {% set p_url = base_url ~ ('&' if '?' in base_url else '?') ~ 'page=' ~ p %}
-      {% if p == page %}
-        <span aria-current="page" class="mono" style="width:44px;height:44px;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;display:flex;align-items:center;justify-content:center;font-size:14px;">{{ p }}</span>
-      {% else %}
-        <a href="{{ p_url }}"
-           {% if hx_target %}hx-get="{{ p_url }}" hx-target="{{ hx_target }}" hx-push-url="{{ hx_push }}"{% endif %}
-           class="lf-btn lf-ghost mono"
-           style="width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-weight:700;display:flex;align-items:center;justify-content:center;font-size:14px;">{{ p }}</a>
-      {% endif %}
-    {% elif (p == page - 3 and p > 1) or (p == page + 3 and p < total_pages) %}
-      <span class="mono" style="padding:0 4px;color:var(--mut);font-weight:700;">…</span>
+  {% if total_pages and total_pages > 1 %}
+  <nav aria-label="Pagination" class="lf-pagination-nav">
+    {# Previous page button #}
+    {% if page > 1 %}
+      {% set prev_url = base_url ~ _sep ~ 'page=' ~ (page - 1) ~ _per_page_suffix %}
+      <a href="{{ prev_url }}"
+         {% if hx_target %}hx-get="{{ prev_url }}" hx-target="{{ hx_target }}" hx-push-url="{{ hx_push }}"{% endif %}
+         class="lf-btn lf-ghost mono" aria-label="Previous page" title="Previous page"
+         style="width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);display:flex;align-items:center;justify-content:center;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
+      </a>
+    {% else %}
+      <button disabled aria-disabled="true" class="lf-btn mono" aria-label="Previous page" title="Previous page"
+         style="width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--mut);display:flex;align-items:center;justify-content:center;opacity:0.4;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
+      </button>
     {% endif %}
-  {% endfor %}
 
-  {# Next page button #}
-  {% if page < total_pages %}
-    {% set next_url = base_url ~ ('&' if '?' in base_url else '?') ~ 'page=' ~ (page + 1) %}
-    <a href="{{ next_url }}"
-       {% if hx_target %}hx-get="{{ next_url }}" hx-target="{{ hx_target }}" hx-push-url="{{ hx_push }}"{% endif %}
-       class="lf-btn lf-ghost" aria-label="Next page"
-       style="width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);display:flex;align-items:center;justify-content:center;">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
-    </a>
-  {% else %}
-    <button disabled aria-disabled="true" class="lf-btn" aria-label="Next page"
-       style="width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--mut);display:flex;align-items:center;justify-content:center;opacity:0.4;">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
-    </button>
+    {# Page numbers #}
+    {% for p in range(1, total_pages + 1) %}
+      {% if p == 1 or p == total_pages or (p >= page - 2 and p <= page + 2) %}
+        {% set p_url = base_url ~ _sep ~ 'page=' ~ p ~ _per_page_suffix %}
+        {% if p == page %}
+          <span aria-current="page" class="mono" style="width:44px;height:44px;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;display:flex;align-items:center;justify-content:center;font-size:14px;">{{ p }}</span>
+        {% else %}
+          <a href="{{ p_url }}"
+             {% if hx_target %}hx-get="{{ p_url }}" hx-target="{{ hx_target }}" hx-push-url="{{ hx_push }}"{% endif %}
+             class="lf-btn lf-ghost mono"
+             style="width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-weight:700;display:flex;align-items:center;justify-content:center;font-size:14px;">{{ p }}</a>
+        {% endif %}
+      {% elif (p == page - 3 and p > 1) or (p == page + 3 and p < total_pages) %}
+        <span class="mono" style="padding:0 4px;color:var(--mut);font-weight:700;">…</span>
+      {% endif %}
+    {% endfor %}
+
+    {# Next page button #}
+    {% if page < total_pages %}
+      {% set next_url = base_url ~ _sep ~ 'page=' ~ (page + 1) ~ _per_page_suffix %}
+      <a href="{{ next_url }}"
+         {% if hx_target %}hx-get="{{ next_url }}" hx-target="{{ hx_target }}" hx-push-url="{{ hx_push }}"{% endif %}
+         class="lf-btn lf-ghost mono" aria-label="Next page" title="Next page"
+         style="width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);display:flex;align-items:center;justify-content:center;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+      </a>
+    {% else %}
+      <button disabled aria-disabled="true" class="lf-btn mono" aria-label="Next page" title="Next page"
+         style="width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--mut);display:flex;align-items:center;justify-content:center;opacity:0.4;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+      </button>
+    {% endif %}
+  </nav>
   {% endif %}
-</nav>
+</div>
 {% endif %}
 {% endmacro %}
 

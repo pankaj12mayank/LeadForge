@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "components/macros.html" import pagination %}
 {% set active_page = 'blog' %}
 {% block title %}Blog & Articles — LeadForge{% endblock %}
 
@@ -10,8 +11,18 @@
     <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;padding:20px 22px;border-bottom:1px solid var(--line);">
       <div style="min-width:0;">
         <h2 style="margin:0;font-size:18px;font-weight:700;color:var(--fg);">Articles</h2>
-        <div style="margin-top:3px;font-size:13px;color:var(--mut);">{{ posts|length }} total</div>
+        <div style="margin-top:3px;font-size:13px;color:var(--mut);">{{ total_posts|default(posts|length) }} total</div>
       </div>
+      <form method="get" action="/admin/blog" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0;">
+        <input class="lf-in" name="q" value="{{ q|default('') }}" placeholder="Search articles"
+               style="width:180px;max-width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font-size:13px;min-height:40px;">
+        <select class="lf-in" name="status" style="box-sizing:border-box;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font-size:13px;min-height:40px;">
+          <option value="all" {{ 'selected' if status_filter|default('all') == 'all' else '' }}>All</option>
+          <option value="published" {{ 'selected' if status_filter|default('all') == 'published' else '' }}>Published</option>
+          <option value="draft" {{ 'selected' if status_filter|default('all') == 'draft' else '' }}>Drafts</option>
+        </select>
+        <button type="submit" class="lf-btn lf-ghost" style="min-height:40px;padding:8px 12px;">Filter</button>
+      </form>
       <a href="/admin/blog/new" class="lf-btn"
          style="padding:11px 18px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;text-decoration:none;">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
@@ -53,6 +64,10 @@
 
       <!-- Actions -->
       <div style="min-width:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+        {% if p.is_published %}
+        <a href="/blog/{{ p.slug }}" target="_blank" rel="noopener" class="lf-btn lf-ghost"
+           style="padding:8px 13px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--acc);font-size:13px;font-weight:700;min-height:40px;text-decoration:none;">View live &nearr;</a>
+        {% endif %}
         <a href="/admin/blog/{{ p.id }}/edit" class="lf-btn lf-ghost"
            style="padding:8px 13px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-size:13px;font-weight:700;min-height:40px;text-decoration:none;">Edit</a>
 
@@ -76,6 +91,8 @@
       <div style="margin-top:6px;font-size:13px;">Create your first article with the “New article” button.</div>
     </div>
     {% endfor %}
+
+    {{ pagination(page|default(1), total_pages|default(1), base_url=base_url|default('/admin/blog'), range_text=range_text|default(''), per_page=per_page|default(none), params=filters|default({'q': q|default(''), 'status': status_filter|default('all')})) }}
 
   </div>
 

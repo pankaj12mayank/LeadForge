@@ -14,7 +14,7 @@ import requests
 from app.config import settings
 from app.models import ProviderConfig
 from app.services.crypto import decrypt_secret
-from app.services.provider_vault import resolve_provider
+from app.services.provider_vault import provider_requires_key, resolve_provider
 
 UA = "LeadForge/1.0 (+provider-health-check)"
 TIMEOUT = 8
@@ -44,7 +44,7 @@ def _safe_base_url(value: str | None) -> str | None:
 
 
 def fetch_models(db, row: ProviderConfig) -> list[str]:
-    """Fetch model ids from a custom OpenAI-compatible provider."""
+    """Fetch model ids from an OpenAI-compatible AI provider (or Ollama)."""
     snapshot = resolve_provider(db, row.key)
     base_url = _safe_base_url(snapshot.base_url)
     if not base_url:
@@ -52,11 +52,22 @@ def fetch_models(db, row: ProviderConfig) -> list[str]:
     headers = {"User-Agent": UA, "Accept": "application/json"}
     if snapshot.api_key:
         headers["Authorization"] = f"Bearer {snapshot.api_key}"
+    flavor = str((snapshot.config or {}).get("provider") or "").lower()
     try:
-        resp = requests.get(f"{base_url}/models", headers=headers, timeout=TIMEOUT)
-        resp.raise_for_status()
-        payload = resp.json()
-        models = [item.get("id") for item in payload.get("data", []) if isinstance(item, dict) and item.get("id")]
+        if flavor == "ollama" and not base_url.endswith("/v1"):
+            resp = requests.get(f"{base_url}/api/tags", headers=headers, timeout=TIMEOUT)
+            resp.raise_for_status()
+            models = [
+                item.get("name") for item in (resp.json() or {}).get("models", [])
+                if isinstance(item, dict) and item.get("name")
+            ]
+        else:
+            resp = requests.get(f"{base_url}/models", headers=headers, timeout=TIMEOUT)
+            resp.raise_for_status()
+            models = [
+                item.get("id") for item in (resp.json() or {}).get("data", [])
+                if isinstance(item, dict) and item.get("id")
+            ]
         return sorted({str(model) for model in models})
     except Exception:
         return []
@@ -68,7 +79,8 @@ def test_provider(db, row: ProviderConfig) -> tuple[bool, str]:
     config = snapshot.config
     base_url = _safe_base_url(snapshot.base_url)
 
-    if not snapshot.is_public and not secret and not config.get("host"):
+    needs_key = provider_requires_key(row)
+    if needs_key and not secret and not config.get("host"):
         return _status(False, "No credential is configured in the vault or .env.", secret)
 
     try:
@@ -87,15 +99,21 @@ def test_provider(db, row: ProviderConfig) -> tuple[bool, str]:
                     client.login(str(config["user"]), secret or "")
             return _status(True, "SMTP login successful.", secret)
 
-        if key in {"llm"} or row.kind == "llm":
+        if key in {"llm", "openai", "ollama"} or row.kind in {"llm", "ai"}:
             if not base_url:
                 return False, "Set the provider Base URL first."
             headers = {"User-Agent": UA, "Accept": "application/json"}
             if secret:
                 headers["Authorization"] = f"Bearer {secret}"
-            resp = requests.get(f"{base_url}/models", headers=headers, timeout=TIMEOUT)
-            resp.raise_for_status()
-            count = len(resp.json().get("data", []))
+            flavor = str(config.get("provider") or "").lower()
+            if flavor == "ollama" and not base_url.endswith("/v1"):
+                resp = requests.get(f"{base_url}/api/tags", headers=headers, timeout=TIMEOUT)
+                resp.raise_for_status()
+                count = len((resp.json() or {}).get("models", []))
+            else:
+                resp = requests.get(f"{base_url}/models", headers=headers, timeout=TIMEOUT)
+                resp.raise_for_status()
+                count = len((resp.json() or {}).get("data", []))
             return _status(True, f"Connected. {count} model(s) available.", secret)
 
         if key in {"openstreetmap", "overpass", "wikidata", "gleif"} or snapshot.is_public:
@@ -147,17 +165,38 @@ def test_provider(db, row: ProviderConfig) -> tuple[bool, str]:
                 return True, "Serper search endpoint responded."
             return _status(False, f"Serper returned HTTP {resp.status_code}.", secret)
 
-        if key == "razorpay":
+        if key == "stripe":
+            if not secret:
+                return False, "Set the Stripe secret key first."
+            resp = requests.get(
+                f"{base_url or 'https://api.stripe.com/v1'}/account",
+                headers={"User-Agent": UA, "Authorization": f"Bearer {secret}"},
+                timeout=TIMEOUT,
+            )
+            if resp.status_code == 200:
+                return _status(
+                    True, "Stripe credential accepted.",
+                    secret, snapshot.api_secret, snapshot.webhook_secret,
+                )
+            return _status(
+                False, f"Stripe rejected the credential (HTTP {resp.status_code}).",
+                secret, snapshot.api_secret, snapshot.webhook_secret,
+            )
+
+        if key == "razorpay" or row.kind in {"payment", "billing"}:
+            key_secret = snapshot.api_secret or str(config.get("key_secret") or "")
+            if not secret or not key_secret:
+                return False, "Set both the Razorpay key ID and key secret first."
             resp = requests.get(
                 f"{base_url or 'https://api.razorpay.com/v1'}/orders",
                 params={"count": 1},
-                auth=(secret or "", str(config.get("key_secret") or "")),
+                auth=(secret, key_secret),
                 headers={"User-Agent": UA},
                 timeout=TIMEOUT,
             )
-            if resp.status_code < 500:
-                return _status(True, f"Razorpay credential accepted (HTTP {resp.status_code}).", secret, config.get("key_secret"))
-            return _status(False, f"Razorpay returned HTTP {resp.status_code}.", secret, config.get("key_secret"))
+            if resp.status_code == 200:
+                return _status(True, "Razorpay credential accepted.", secret, key_secret, snapshot.webhook_secret)
+            return _status(False, f"Razorpay rejected the credential (HTTP {resp.status_code}).", secret, key_secret, snapshot.webhook_secret)
 
         if key == "skrapp":
             return True, "Credential saved. Skrapp has no safe low-cost public probe."

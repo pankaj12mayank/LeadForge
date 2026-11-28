@@ -3,112 +3,269 @@
 {% block title %}{{ 'Edit Article' if post else 'New Article' }} — LeadForge{% endblock %}
 
 {% block content %}
-<div class="lf-view" style="display:flex;flex-direction:column;gap:20px;max-width:100%;box-sizing:border-box;">
+<div class="lf-view lf-workspace lf-workspace-editor" style="display:flex;flex-direction:column;gap:20px;">
 
-  <form method="post" action="{{ '/admin/blog/' ~ post.id ~ '/update' if post else '/admin/blog/new' }}"
+  <form id="lf-article-form" method="post" action="{{ '/admin/blog/' ~ post.id ~ '/update' if post else '/admin/blog/new' }}"
         class="lf-card"
-        style="box-sizing:border-box;max-width:100%;padding:24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:20px;">
+        style="box-sizing:border-box;max-width:100%;padding:clamp(16px,2.2vw,26px);border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:18px;">
 
-    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-bottom:16px;">
+    <!-- Sticky studio toolbar: writing never pushes the actions to the bottom -->
+    <div class="lf-editor-topbar" id="lf-editor-top">
       <div style="min-width:0;">
-        <h2 style="margin:0;font-size:19px;font-weight:700;color:var(--fg);">{{ 'Edit article' if post else 'New article' }}</h2>
-        <div style="margin-top:4px;font-size:13px;color:var(--mut);">Markdown is supported in the article body.</div>
+        <div class="lf-section-label">CONTENT STUDIO</div>
+        <h2 style="margin:4px 0 0;font-size:19px;font-weight:700;color:var(--fg);">{{ 'Edit article' if post else 'New article' }}</h2>
+        <div style="margin-top:3px;font-size:12px;color:var(--mut);">Write in Markdown, check SEO, then publish from here.</div>
       </div>
-      <a href="/admin/blog" class="lf-btn lf-ghost"
-         style="padding:9px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-size:13px;font-weight:700;min-height:40px;text-decoration:none;">Back to list</a>
+      <div class="lf-editor-actions">
+        <span id="lf-seo-score" class="lf-badge" style="padding:7px 12px;border-radius:999px;background:var(--surf2);border:1px solid var(--line);color:var(--fg);font-weight:700;font-size:13px;">SEO 0%</span>
+        <button type="button" id="lf-preview-toggle" class="lf-btn lf-ghost"
+                hx-post="/admin/blog/preview"
+                hx-include="#blog-title, #blog-excerpt, #blog-body, #blog-cover, #blog-author"
+                hx-target="#lf-body-preview" hx-swap="innerHTML"
+                style="min-height:40px;padding:8px 13px;font-size:13px;">Preview</button>
+        <a href="/admin/blog" class="lf-btn lf-ghost"
+           style="padding:8px 13px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-size:13px;font-weight:700;min-height:40px;text-decoration:none;">Back</a>
+        <button type="submit" name="publish_action" value="draft" class="lf-btn lf-ghost"
+                style="padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--mut);font-size:13px;font-weight:700;min-height:40px;cursor:pointer;">
+          {{ 'Move to draft' if post and post.is_published else 'Save draft' }}
+        </button>
+        <button type="submit" name="publish_action" value="publish" class="lf-btn"
+                style="padding:9px 16px;border:0;border-radius:10px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:13px;min-height:40px;cursor:pointer;">
+          {{ 'Update live article' if post and post.is_published else 'Publish article' }}
+        </button>
+      </div>
     </div>
 
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px;width:100%;max-width:100%;box-sizing:border-box;">
+    <div class="lf-editor-grid">
+      <!-- ── Content column ── -->
+      <div style="display:flex;flex-direction:column;gap:16px;min-width:0;">
 
-      <!-- Title -->
-      <div style="min-width:0;">
-        <label for="blog-title" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Title <span style="color:var(--bad);">*</span></label>
-        <input id="blog-title" name="title" type="text" class="lf-in" required value="{{ post.title if post else '' }}"
-               style="margin-top:6px;width:100%;max-width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <label for="blog-title" style="font-size:13px;font-weight:700;color:var(--fg);">Title <span style="color:var(--bad);">*</span></label>
+          <input id="blog-title" name="title" type="text" class="lf-in" required autofocus value="{{ post.title if post else '' }}" placeholder="A clear, specific headline">
+          <div class="lf-field-meta"><span>Keep it under 60 characters for search results.</span><span id="blog-title-count" class="mono">0/60</span></div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:16px;">
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <label for="blog-slug" style="font-size:13px;font-weight:700;color:var(--fg);">Slug</label>
+            <input id="blog-slug" name="slug" type="text" class="lf-in mono" value="{{ post.slug if post else '' }}" placeholder="derived-from-title">
+            <div class="lf-field-meta"><span>Leave blank to generate from title. Duplicates get a suffix.</span></div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <label for="blog-author" style="font-size:13px;font-weight:700;color:var(--fg);">Author</label>
+            <input id="blog-author" name="author" type="text" class="lf-in" value="{{ post.author if post else 'LeadForge Team' }}">
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <label for="blog-excerpt" style="font-size:13px;font-weight:700;color:var(--fg);">Excerpt / search summary</label>
+          <textarea id="blog-excerpt" name="excerpt" class="lf-in" rows="3" placeholder="One or two sentences that answer the reader's question.">{{ post.excerpt if post else '' }}</textarea>
+          <div class="lf-field-meta"><span>Used on the blog index and as the default meta description.</span><span id="blog-excerpt-count" class="mono">0/160</span></div>
+        </div>
+
+        <div style="border:1px solid var(--line);border-radius:16px;background:var(--bg);overflow:hidden;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surf2);">
+            <div style="display:flex;flex-wrap:wrap;gap:6px;" role="toolbar" aria-label="Markdown formatting">
+              <button type="button" class="lf-btn lf-ghost lf-md-tool" data-md="heading" title="Heading" style="min-height:34px;padding:6px 10px;font-size:12px;">H2</button>
+              <button type="button" class="lf-btn lf-ghost lf-md-tool" data-md="bold" title="Bold" style="min-height:34px;padding:6px 10px;font-size:12px;"><strong>B</strong></button>
+              <button type="button" class="lf-btn lf-ghost lf-md-tool" data-md="italic" title="Italic" style="min-height:34px;padding:6px 10px;font-size:12px;"><em>I</em></button>
+              <button type="button" class="lf-btn lf-ghost lf-md-tool" data-md="link" title="Link" style="min-height:34px;padding:6px 10px;font-size:12px;">Link</button>
+              <button type="button" class="lf-btn lf-ghost lf-md-tool" data-md="list" title="Bullet list" style="min-height:34px;padding:6px 10px;font-size:12px;">List</button>
+              <button type="button" class="lf-btn lf-ghost lf-md-tool" data-md="quote" title="Quote" style="min-height:34px;padding:6px 10px;font-size:12px;">Quote</button>
+              <button type="button" class="lf-btn lf-ghost lf-md-tool" data-md="code" title="Inline code" style="min-height:34px;padding:6px 10px;font-size:12px;">Code</button>
+            </div>
+          </div>
+          <textarea id="blog-body" name="body" class="lf-in mono" rows="18" spellcheck="false"
+                    style="width:100%;box-sizing:border-box;border:0;border-radius:0;padding:14px;background:var(--bg);color:var(--fg);font-size:14px;line-height:1.65;resize:vertical;font-family:inherit;"
+                    placeholder="## Start with the reader's problem&#10;&#10;Write a clear answer, then support it with a short list or example.">{{ post_body }}</textarea>
+          <div id="lf-body-preview" class="lf-prose" style="display:none;padding:18px;background:var(--surf);border-top:1px solid var(--line);font-size:14px;line-height:1.7;"></div>
+          <div style="padding:8px 14px;border-top:1px solid var(--line);background:var(--surf2);" class="lf-field-meta">
+            <span>Markdown: headings <code>##</code>, lists <code>-</code>, links, quotes and bold are supported. Raw HTML is escaped.</span>
+            <span id="blog-body-count" class="mono">0 words</span>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:16px;">
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <label for="blog-cover" style="font-size:13px;font-weight:700;color:var(--fg);">Cover image URL</label>
+            <input id="blog-cover" name="cover_url" type="text" class="lf-in" value="{{ post.cover_url or '' if post else '' }}" placeholder="https://...">
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <label for="blog-tags" style="font-size:13px;font-weight:700;color:var(--fg);">Tags</label>
+            <input id="blog-tags" name="tags" type="text" class="lf-in" value="{{ (post.tags or [])|join(', ') if post else '' }}" placeholder="lead sourcing, scoring, sales">
+            <div class="lf-field-meta"><span>Comma separated. The first tag is treated as the focus topic.</span></div>
+          </div>
+        </div>
       </div>
 
-      <!-- Slug -->
-      <div style="min-width:0;">
-        <label for="blog-slug" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Slug</label>
-        <input id="blog-slug" name="slug" type="text" class="lf-in mono" value="{{ post.slug if post else '' }}" placeholder="derived-from-title"
-               style="margin-top:6px;width:100%;max-width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
-        <div style="margin-top:5px;font-size:12px;color:var(--mut);">Leave blank to generate from the title. Duplicates get a numeric suffix.</div>
-      </div>
+      <!-- ── SEO / publishing column ── -->
+      <aside class="lf-editor-side">
+        <div class="lf-editor-card" style="background:var(--surf2);">
+          <div>
+            <div class="lf-section-label">SEARCH PREVIEW</div>
+            <h3 style="margin:6px 0 0;font-size:15px;color:var(--fg);">How this article will appear</h3>
+          </div>
+          <div style="border:1px solid var(--line);border-radius:12px;background:var(--surf);padding:14px;overflow:hidden;">
+            <div style="font-size:12px;color:var(--mut);">leadforge.com &rsaquo; blog &rsaquo; <span id="seo-url-slug">{{ post.slug if post else 'your-slug' }}</span></div>
+            <div id="seo-preview-title" style="font-size:17px;line-height:1.35;color:var(--acc2);font-weight:600;margin:6px 0;">{{ post.meta_title or post.title or 'Your article title' }}</div>
+            <div id="seo-preview-desc" style="font-size:13px;line-height:1.5;color:var(--mut);">{{ post.meta_description or post.excerpt or 'Your summary will appear here.' }}</div>
+          </div>
 
-      <!-- Excerpt -->
-      <div style="grid-column:1/-1;min-width:0;">
-        <label for="blog-excerpt" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Excerpt</label>
-        <textarea id="blog-excerpt" name="excerpt" class="lf-in" rows="3"
-                  style="margin-top:6px;width:100%;max-width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;line-height:1.55;resize:vertical;font-family:inherit;">{{ post.excerpt if post else '' }}</textarea>
-        <div style="margin-top:5px;font-size:12px;color:var(--mut);">Short summary shown on the blog index and in search results.</div>
-      </div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <label for="blog-meta-title" style="font-size:13px;font-weight:700;color:var(--fg);">Meta title</label>
+            <input id="blog-meta-title" name="meta_title" type="text" class="lf-in" value="{{ post.meta_title or '' if post else '' }}" placeholder="Defaults to the article title">
+            <div class="lf-field-meta"><span>Recommended 50–60 characters.</span><span id="blog-meta-title-count" class="mono">0/60</span></div>
+          </div>
 
-      <!-- Body -->
-      <div style="grid-column:1/-1;min-width:0;">
-        <label for="blog-body" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Body (Markdown)</label>
-        <textarea id="blog-body" name="body" class="lf-in mono" rows="18"
-                  style="margin-top:6px;width:100%;max-width:100%;box-sizing:border-box;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;line-height:1.65;resize:vertical;font-family:inherit;"
-                  spellcheck="false">{{ post_body }}</textarea>
-      </div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <label for="blog-meta-desc" style="font-size:13px;font-weight:700;color:var(--fg);">Meta description</label>
+            <textarea id="blog-meta-desc" name="meta_description" class="lf-in" rows="4" placeholder="Defaults to the excerpt">{{ post.meta_description or '' if post else '' }}</textarea>
+            <div class="lf-field-meta"><span>Recommended 140–160 characters.</span><span id="blog-meta-desc-count" class="mono">0/160</span></div>
+          </div>
+        </div>
 
-      <!-- Cover URL -->
-      <div style="min-width:0;">
-        <label for="blog-cover" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Cover image URL</label>
-        <input id="blog-cover" name="cover_url" type="text" class="lf-in" value="{{ post.cover_url or '' if post else '' }}" placeholder="https://..."
-               style="margin-top:6px;width:100%;max-width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
-      </div>
+        <div class="lf-editor-card">
+          <div class="lf-section-label">SEO CHECKLIST</div>
+          <ul id="lf-seo-checklist" style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px;font-size:13px;color:var(--mut);">
+            <li data-check="title">Article title is specific and under 60 characters</li>
+            <li data-check="slug">URL slug is clean and readable</li>
+            <li data-check="excerpt">Excerpt summarizes the answer</li>
+            <li data-check="meta">Meta title and description are tuned</li>
+            <li data-check="body">Article has enough substance and a subheading</li>
+            <li data-check="tags">At least one topic tag is set</li>
+          </ul>
+        </div>
 
-      <!-- Author -->
-      <div style="min-width:0;">
-        <label for="blog-author" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Author</label>
-        <input id="blog-author" name="author" type="text" class="lf-in" value="{{ post.author if post else 'LeadForge Team' }}"
-               style="margin-top:6px;width:100%;max-width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
-      </div>
-
-      <!-- Tags -->
-      <div style="grid-column:1/-1;min-width:0;">
-        <label for="blog-tags" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Tags</label>
-        <input id="blog-tags" name="tags" type="text" class="lf-in" value="{{ (post.tags or [])|join(', ') if post else '' }}" placeholder="lead sourcing, scoring, sales"
-               style="margin-top:6px;width:100%;max-width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
-        <div style="margin-top:5px;font-size:12px;color:var(--mut);">Comma separated.</div>
-      </div>
-
-      <!-- Meta title -->
-      <div style="min-width:0;">
-        <label for="blog-meta-title" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Meta title</label>
-        <input id="blog-meta-title" name="meta_title" type="text" class="lf-in" value="{{ post.meta_title or '' if post else '' }}"
-               style="margin-top:6px;width:100%;max-width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
-      </div>
-
-      <!-- Meta description -->
-      <div style="grid-column:1/-1;min-width:0;">
-        <label for="blog-meta-desc" style="display:block;font-size:13px;font-weight:700;color:var(--fg);">Meta description</label>
-        <textarea id="blog-meta-desc" name="meta_description" class="lf-in" rows="3"
-                  style="margin-top:6px;width:100%;max-width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;line-height:1.55;resize:vertical;font-family:inherit;">{{ post.meta_description or '' if post else '' }}</textarea>
-      </div>
-
-      <!-- Published toggle -->
-      <div style="grid-column:1/-1;min-width:0;">
-        <label for="blog-published" style="display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700;color:var(--fg);cursor:pointer;">
-          <input id="blog-published" name="is_published" type="checkbox" value="on" {{ 'checked' if post and post.is_published else '' }}
-                 style="width:18px;height:18px;accent-color:var(--acc);box-sizing:border-box;max-width:100%;">
-          Publish this article now
-        </label>
-        <div style="margin-top:5px;font-size:12px;color:var(--mut);">Unchecking moves the article back to draft and clears its publish date.</div>
-      </div>
-
+        <div class="lf-editor-card">
+          <div class="lf-section-label">PUBLISHING</div>
+          <div style="font-size:14px;font-weight:700;color:var(--fg);">
+            {{ 'Live on public blog' if post and post.is_published else 'Draft — not public yet' }}
+          </div>
+          <div style="font-size:12px;color:var(--mut);line-height:1.55;">
+            Use the toolbar above to save a draft or publish. Published articles appear on the public blog, sitemap and llms.txt.
+          </div>
+        </div>
+      </aside>
     </div>
-
-    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;border-top:1px solid var(--line);padding-top:16px;">
-      <button type="submit" class="lf-btn"
-              style="padding:12px 22px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;cursor:pointer;">
-        {{ 'Save changes' if post else 'Create article' }}
-      </button>
-      <a href="/admin/blog" class="lf-btn lf-ghost"
-         style="padding:12px 18px;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--mut);font-size:14px;font-weight:700;min-height:44px;text-decoration:none;">Cancel</a>
-    </div>
-
   </form>
-
 </div>
+
+<style>
+  .lf-field-meta { display:flex; justify-content:space-between; gap:10px; font-size:11px; color:var(--mut); }
+  .lf-field-meta code { background:var(--surf2); border-radius:4px; padding:1px 4px; }
+  .lf-seo-ok { color:var(--ok) !important; }
+  .lf-seo-ok::before { content:'✓ '; font-weight:800; }
+  .lf-seo-warn { color:var(--warn) !important; }
+  .lf-seo-warn::before { content:'• '; font-weight:800; }
+</style>
+
+<script>
+(function () {
+  var form = document.getElementById('lf-article-form');
+  if (!form) return;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var title = $('blog-title');
+  var slug = $('blog-slug');
+  var excerpt = $('blog-excerpt');
+  var body = $('blog-body');
+  var metaTitle = $('blog-meta-title');
+  var metaDesc = $('blog-meta-desc');
+  var tags = $('blog-tags');
+  var score = $('lf-seo-score');
+
+  function slugify(value) {
+    return (value || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'post';
+  }
+
+  function setCount(id, value, max) {
+    var el = $(id);
+    if (el) el.textContent = value.length + '/' + max;
+  }
+
+  function preview() {
+    $('seo-url-slug').textContent = slug.value || slugify(title.value);
+    $('seo-preview-title').textContent = metaTitle.value || title.value || 'Your article title';
+    $('seo-preview-desc').textContent = metaDesc.value || excerpt.value || 'Your summary will appear here.';
+  }
+
+  function updateSeo() {
+    setCount('blog-title-count', title.value, 60);
+    setCount('blog-excerpt-count', excerpt.value, 160);
+    setCount('blog-meta-title-count', metaTitle.value, 60);
+    setCount('blog-meta-desc-count', metaDesc.value, 160);
+    var words = body.value.trim() ? body.value.trim().split(/\s+/).length : 0;
+    $('blog-body-count').textContent = words + ' words';
+
+    var checks = {
+      title: title.value.trim().length >= 8 && title.value.trim().length <= 60,
+      slug: (slug.value || slugify(title.value)).length >= 3,
+      excerpt: excerpt.value.trim().length >= 40,
+      meta: (metaTitle.value || title.value).length <= 60 && (metaDesc.value || excerpt.value).length >= 80,
+      body: words >= 120 && /^#{2,3}\s/m.test(body.value),
+      tags: (tags.value || '').split(',').filter(Boolean).length >= 1
+    };
+
+    document.querySelectorAll('#lf-seo-checklist li').forEach(function (li) {
+      var ok = !!checks[li.getAttribute('data-check')];
+      li.classList.toggle('lf-seo-ok', ok);
+      li.classList.toggle('lf-seo-warn', !ok);
+    });
+
+    var passed = Object.keys(checks).filter(function (k) { return checks[k]; }).length;
+    var pct = Math.round(passed / Object.keys(checks).length * 100);
+    score.textContent = 'SEO ' + pct + '%';
+    score.style.color = pct >= 85 ? 'var(--ok)' : pct >= 60 ? 'var(--warn)' : 'var(--mut)';
+    preview();
+  }
+
+  title.addEventListener('input', function () {
+    if (!slug.value) slug.value = slugify(title.value);
+    updateSeo();
+  });
+  [slug, excerpt, body, metaTitle, metaDesc, tags].forEach(function (el) {
+    if (el) el.addEventListener('input', updateSeo);
+  });
+
+  function wrapSelection(before, after, placeholder) {
+    var start = body.selectionStart;
+    var end = body.selectionEnd;
+    var selected = body.value.slice(start, end) || placeholder;
+    body.value = body.value.slice(0, start) + before + selected + after + body.value.slice(end);
+    body.focus();
+    body.setSelectionRange(start + before.length, start + before.length + selected.length);
+    body.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  document.querySelectorAll('.lf-md-tool').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var action = btn.getAttribute('data-md');
+      if (action === 'heading') wrapSelection('## ', '', 'Section heading');
+      else if (action === 'bold') wrapSelection('**', '**', 'bold text');
+      else if (action === 'italic') wrapSelection('*', '*', 'italic text');
+      else if (action === 'link') wrapSelection('[', '](https://)', 'link text');
+      else if (action === 'list') wrapSelection('- ', '', 'list item');
+      else if (action === 'quote') wrapSelection('> ', '', 'Quote');
+      else if (action === 'code') wrapSelection('`', '`', 'code');
+    });
+  });
+
+  var previewToggle = $('lf-preview-toggle');
+  if (previewToggle) {
+    previewToggle.addEventListener('click', function () {
+      var panel = $('lf-body-preview');
+      var showing = panel.style.display !== 'none';
+      panel.style.display = showing ? 'none' : 'block';
+      previewToggle.textContent = showing ? 'Preview' : 'Hide preview';
+    });
+  }
+
+  form.addEventListener('submit', function () {
+    if (!slug.value) slug.value = slugify(title.value);
+  });
+
+  updateSeo();
+})();
+</script>
 {% endblock %}

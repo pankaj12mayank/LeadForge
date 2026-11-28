@@ -1,4 +1,5 @@
 {% extends "layouts/admin.html" %}
+{% from "components/macros.html" import pagination %}
 {% set active_page = 'jobs' %}
 {% block title %}Jobs Monitor — LeadForge{% endblock %}
 
@@ -109,6 +110,7 @@
         </tbody>
       </table>
     </div>
+    {{ pagination(page|default(1), total_pages|default(1), base_url=base_url|default('/admin/jobs'), hx_target="#jobs-table-container", range_text=range_text|default(''), per_page=per_page|default(none), params=filters|default({'status': status_filter|default('')})) }}
   </div>
 
 </div>

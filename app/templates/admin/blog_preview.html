@@ -1,0 +1,7 @@
+<div class="lf-card lf-blog-card" style="padding:clamp(18px,2.2vw,28px);border:1px solid var(--line);border-radius:16px;background:var(--surf);">
+  {% if cover_url %}<img src="{{ cover_url }}" alt="" class="lf-blog-cover" style="width:100%;height:auto;max-height:260px;object-fit:cover;border-radius:14px;">{% endif %}
+  <div class="lf-blog-meta">{{ author or 'LeadForge Team' }} &bull; Preview</div>
+  <h2 style="margin:0;font-size:20px;color:var(--fg);">{{ title or 'Untitled article' }}</h2>
+  {% if excerpt %}<p class="lf-blog-excerpt" style="font-size:14px;color:var(--mut);line-height:1.6;">{{ excerpt }}</p>{% endif %}
+  <div class="lf-prose" style="color:var(--mut);line-height:1.75;font-size:15px;">{{ body_html|safe }}</div>
+</div>

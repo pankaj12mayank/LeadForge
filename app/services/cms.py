@@ -144,6 +144,65 @@ DEFAULTS: dict[str, Any] = {
         ],
         "copyright": "LeadForge SaaS. All rights reserved.",
     },
+    "legal": {
+        "privacy_title": "Privacy Policy",
+        "privacy_updated": "Last updated: November 2026",
+        "privacy_body": """## Who we are
+
+LeadForge is a multi-tenant lead-sourcing SaaS operated by SSP. We help sales teams turn one natural-language query into a scored, deduplicated lead list.
+
+## What we process
+
+- **Account data** such as your name, work email, organization and role.
+- **Search data** such as queries, saved searches, filters and job history.
+- **Lead data** sourced from licensed third-party providers and free public directories.
+- **Billing data** such as plan, invoices, payment status and credit ledger entries.
+
+We do not sell your personal data. Lead records are provided for legitimate B2B prospecting only.
+
+## How lead data is sourced
+
+LeadForge combines provider APIs with public, no-key directories such as OpenStreetMap/Nominatim, Overpass, Wikidata and GLEIF. System owners configure provider credentials in the encrypted provider vault; customers never provide API keys. A disabled provider is never used.
+
+## Isolation and security
+
+Every organization's searches, jobs, leads, credits and memberships are scoped by organization ID. Provider secrets are encrypted at rest and are only revealed to an authorized system owner through an audited action.
+
+## Your choices
+
+You may request access to, correction of, or deletion of your account data by contacting our support team. Billing records may be retained where required by law.
+
+## Contact
+
+Questions about privacy can be sent to the support address configured in the site CMS.""",
+        "privacy_contact": "privacy@leadforge.local",
+        "terms_title": "Terms of Service",
+        "terms_updated": "Last updated: November 2026",
+        "terms_body": """## Acceptance
+
+By using LeadForge you agree to these terms and to respecting the acceptable-use policies of upstream data providers and applicable data-protection and electronic-messaging laws.
+
+## Permitted use
+
+Leads are provided for B2B sales prospecting and outreach. You are responsible for verifying contact details, honoring opt-outs, and complying with regulations such as GDPR and local anti-spam requirements before sending messages.
+
+## Credits and billing
+
+One credit is reserved for each requested lead and unused credits are refunded when a lead is not delivered. Plans, prices and monthly credit allowances are shown on the pricing page and are controlled by the system owner. Payments are processed through the configured payment provider; failed payments do not grant credits.
+
+## Acceptable use
+
+You must not use LeadForge to build harassing, fraudulent, discriminatory or unlawful lists, attempt to scrape provider APIs outside the application, share credentials, or resell raw lead data in violation of provider terms.
+
+## Availability and changes
+
+We aim to keep the service available and secure, but upstream providers can change or fail. We may update these terms when the product or legal requirements change; the latest version is always published here.
+
+## Contact
+
+Questions about these terms can be sent to the support address configured in the site CMS.""",
+        "terms_contact": "terms@leadforge.local",
+    },
 }
 
 

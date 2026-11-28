@@ -1,0 +1,123 @@
+{% extends "layouts/app.html" %}
+{% set active_page = 'wallet' %}
+{% block title %}Credit Wallet — LeadForge{% endblock %}
+
+{% block content %}
+<div class="lf-view" style="display:flex;flex-direction:column;gap:22px;box-sizing:border-box;max-width:100%;">
+
+  <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;">
+    <div>
+      <h2 style="margin:0;font-size:22px;color:var(--fg);font-family:Sora,sans-serif;">Credit wallet</h2>
+      <div style="font-size:13px;color:var(--mut);margin-top:4px;">Top up instantly and review every credit movement on your organization.</div>
+    </div>
+    <a href="/billing/portal" class="lf-btn lf-ghost" style="min-height:42px;">Manage plans</a>
+  </div>
+
+  <div class="lf-card" style="padding:24px 28px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px;">
+    <div>
+      <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);">Available balance</div>
+      <div class="disp" style="font-size:40px;font-weight:700;color:var(--fg);line-height:1.15;">{{ statement.balance }}</div>
+      <div style="font-size:13px;color:var(--mut);">credits ready for sourcing</div>
+    </div>
+    <a href="#lf-credit-packs" class="lf-btn" style="padding:12px 20px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">Buy credits</a>
+  </div>
+
+  {% if not billing.configured %}
+  <div style="padding:16px 18px;border:1px solid var(--warn);border-radius:14px;background:var(--surf2);color:var(--fg);font-size:14px;line-height:1.6;">
+    <strong>Online payments are not configured.</strong> A system owner must add Razorpay or Stripe credentials in
+    Admin → Gateway Setup. No credits will be granted until a gateway is configured and a payment is verified.
+  </div>
+  {% else %}
+  <div style="padding:12px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surf2);color:var(--mut);font-size:13px;line-height:1.5;">
+    Checkout gateway: <strong style="color:var(--fg);">{{ billing.provider_name }}</strong>
+    {% if gateways|length > 1 %}(you can choose Razorpay or Stripe below){% endif %} · Mode: <strong style="color:var(--fg);">{{ billing.mode }}</strong>
+  </div>
+  {% endif %}
+
+  <div id="lf-credit-packs" class="lf-card" style="padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--surf);">
+    <h3 style="margin:0 0 16px;font-size:18px;color:var(--fg);">Available credit packs</h3>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;">
+      {% for pack in packages %}
+      <div style="border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:10px;background:var(--surf2);min-width:0;">
+        <div style="font-weight:700;font-size:16px;color:var(--fg);">{{ pack.name }}</div>
+        <div style="font-size:13px;color:var(--mut);">{{ pack.description }}</div>
+        <div class="disp" style="font-size:26px;font-weight:700;color:var(--fg);">₹{{ '{:,}'.format(pack.price_inr) }}</div>
+        <div style="font-size:13px;color:var(--mut);"><span class="mono" style="color:var(--fg);">{{ pack.credits }}</span> credits</div>
+        {% if can_manage_billing and billing.configured %}
+        <form method="post" action="/billing/checkout" style="margin:0;display:flex;flex-direction:column;gap:8px;">
+          <input type="hidden" name="package_id" value="{{ pack.id }}">
+          {% if gateways|length > 1 %}
+          <select class="lf-in" name="gateway" aria-label="Payment gateway" style="min-height:38px;">
+            {% for gateway in gateways %}
+            <option value="{{ gateway.provider }}" {{ 'selected' if gateway.provider == billing.provider else '' }}>{{ gateway.provider_name }}</option>
+            {% endfor %}
+          </select>
+          {% else %}
+          <input type="hidden" name="gateway" value="{{ billing.provider }}">
+          {% endif %}
+          <button type="submit" class="lf-btn" style="width:100%;border:0;border-radius:11px;background:var(--acc);color:var(--accfg);font-weight:700;min-height:42px;">Buy {{ pack.name }}</button>
+        </form>
+        {% else %}
+        <div style="font-size:12px;color:var(--mut);">{{ 'Owner only' if not can_manage_billing else 'Checkout unavailable' }}</div>
+        {% endif %}
+      </div>
+      {% else %}
+      <div style="color:var(--mut);font-size:14px;">No credit packs are available yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="lf-card" style="padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--surf);">
+    <h3 style="margin:0 0 14px;font-size:18px;color:var(--fg);">Credit statement</h3>
+    <div style="overflow-x:auto;">
+      <table class="lf-table" style="width:100%;border-collapse:collapse;font-size:13px;">
+        <thead><tr style="color:var(--mut);text-align:left;">
+          <th style="padding:10px 12px;">When</th><th>Activity</th><th>Details</th><th style="text-align:right;">Credits</th>
+        </tr></thead>
+        <tbody>
+          {% for entry in statement.entries %}
+          {% set reason = (entry.reason or '').lower() %}
+          <tr style="border-top:1px solid var(--line);color:var(--fg);">
+            <td style="padding:10px 12px;">{{ entry.created_at.strftime('%b %d, %Y %H:%M') if entry.created_at else '—' }}</td>
+            <td>
+              {% if reason.startswith('payment') %}Payment received
+              {% elif reason.startswith('refund') %}Refund
+              {% elif reason.startswith('job') %}Job usage
+              {% else %}{{ entry.reason }}{% endif %}
+            </td>
+            <td class="mono" style="font-size:11px;color:var(--mut);overflow-wrap:anywhere;">{{ entry.reason }}{% if entry.idempotency_key %} &bull; {{ entry.idempotency_key }}{% endif %}</td>
+            <td style="text-align:right;font-weight:700;color:{{ 'var(--ok)' if entry.delta > 0 else 'var(--bad)' }};">{{ '+' if entry.delta > 0 else '' }}{{ entry.delta }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" style="padding:14px 12px;color:var(--mut);">No credit activity yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="lf-card" style="padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--surf);">
+    <h3 style="margin:0 0 14px;font-size:18px;color:var(--fg);">Payment history</h3>
+    <div style="overflow-x:auto;">
+      <table class="lf-table" style="width:100%;border-collapse:collapse;font-size:13px;">
+        <thead><tr style="color:var(--mut);text-align:left;">
+          <th style="padding:10px 12px;">Date</th><th>Payment</th><th>Package</th><th>Amount</th><th>Status</th>
+        </tr></thead>
+        <tbody>
+          {% for payment in statement.payments %}
+          <tr style="border-top:1px solid var(--line);color:var(--fg);">
+            <td style="padding:10px 12px;">{{ payment.created_at.strftime('%b %d, %Y') if payment.created_at else '—' }}</td>
+            <td class="mono" style="font-size:11px;overflow-wrap:anywhere;">{{ payment.provider_payment_id or payment.provider_order_id or payment.id }}</td>
+            <td>{{ payment.package.name if payment.package else 'Subscription' }}</td>
+            <td>₹{{ '{:,}'.format(payment.amount_inr) }}</td>
+            <td style="color:{{ 'var(--ok)' if payment.status == 'captured' else ('var(--bad)' if payment.status in ['failed','refunded'] else 'var(--mut)') }};font-weight:700;">{{ payment.status }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" style="padding:14px 12px;color:var(--mut);">No payments yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

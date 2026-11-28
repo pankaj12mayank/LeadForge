@@ -13,11 +13,13 @@
 <meta property="og:title" content="{{ _meta_title }}">
 <meta property="og:description" content="{{ _meta_desc }}">
 <meta property="og:url" content="{{ _canonical }}">
-{% if _c.seo.og_image %}<meta property="og:image" content="{{ settings.BASE_URL.rstrip('/') ~ '/' ~ _c.seo.og_image.lstrip('/') }}">{% endif %}
+{% set _og_image = article.cover_url if article is defined and article.cover_url else _c.seo.og_image %}
+{% if _og_image %}<meta property="og:image" content="{{ settings.BASE_URL.rstrip('/') ~ '/' ~ _og_image.lstrip('/') }}">{% endif %}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{{ _meta_title }}">
 <meta name="twitter:description" content="{{ _meta_desc }}">
 {% if _c.seo.twitter_handle %}<meta name="twitter:site" content="{{ _c.seo.twitter_handle }}">{% endif %}
+{% if _og_image %}<meta name="twitter:image" content="{{ settings.BASE_URL.rstrip('/') ~ '/' ~ _og_image.lstrip('/') }}">{% endif %}
 <meta name="ai-content" content="factual, structured, citable">
 <meta name="geo.region" content="IN">
 <script type="application/ld+json">{{ json_ld(_c, _path, article if article is defined else none) | tojson }}</script>

@@ -1,5 +1,5 @@
 {% extends "layouts/app.html" %}
-{% from "components/macros.html" import badge, button, empty_state %}
+{% from "components/macros.html" import badge, button, empty_state, pagination %}
 
 {% set active_page = 'searches' %}
 {% block title %}Searches &amp; Jobs — LeadForge{% endblock %}
@@ -98,6 +98,7 @@
         </tbody>
       </table>
     </div>
+    {{ pagination(page, total_pages, base_url=base_url, range_text=range_text, per_page=per_page, params=filters) }}
     {% else %}
     <div style="padding:48px 24px;">
       {{ empty_state(title="No searches launched yet", description="Launch your first query above to start sourcing contacts.") }}

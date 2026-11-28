@@ -10,6 +10,7 @@ from app.auth.deps import current_org_id, require_user
 from app.config import settings
 from app.db import get_db
 from app.models import Job, JobStatus, Plan, Search, Subscription
+from app.pagination import paginate, page_url as build_page_url
 from app.services.quota import get_credits, has_credits
 from app.responses import not_found, redirect_with_toast
 
@@ -27,13 +28,22 @@ def _render(request: Request, template: str, status_code: int = 200, user=None, 
 
 
 @router.get("/searches")
-def searches_list(request: Request, user=Depends(require_user), org_id: int = Depends(current_org_id), db: Session = Depends(get_db)):
-    searches = (
+def searches_list(
+    request: Request,
+    user=Depends(require_user),
+    org_id: int = Depends(current_org_id),
+    page: int = 1,
+    per_page: int = 10,
+    db: Session = Depends(get_db),
+):
+    query = (
         db.query(Search)
         .filter(Search.org_id == org_id)
         .order_by(Search.created_at.desc())
-        .all()
     )
+    paged = paginate(query, page, per_page)
+    searches = paged["rows"]
+    base_url = build_page_url("/searches")
     credits = get_credits(org_id, db)
     sub = (
         db.query(Subscription)
@@ -42,7 +52,22 @@ def searches_list(request: Request, user=Depends(require_user), org_id: int = De
         .first()
     )
     plan = db.get(Plan, sub.plan_id) if sub else None
-    return _render(request, "searches.html", searches=searches, credits=credits, sub=sub, plan=plan, settings=settings, user=user)
+    return _render(
+        request,
+        "searches.html",
+        searches=searches,
+        page=paged["page"],
+        total_pages=paged["total_pages"],
+        per_page=paged["per_page"],
+        range_text=paged["range_text"] + " searches",
+        base_url=base_url,
+        filters={},
+        credits=credits,
+        sub=sub,
+        plan=plan,
+        settings=settings,
+        user=user,
+    )
 
 
 @router.post("/searches")

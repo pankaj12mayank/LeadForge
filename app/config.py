@@ -59,11 +59,15 @@ class Settings(BaseSettings):
     SMTP_FROM: str = "noreply@leadforge.local"
     SMTP_TLS: bool = True
 
-    # Billing (Razorpay)
+    # Billing (Razorpay + Stripe)
     RAZORPAY_KEY_ID: str | None = None
     RAZORPAY_KEY_SECRET: str | None = None
     RAZORPAY_WEBHOOK_SECRET: str | None = None
     RAZORPAY_MODE: Literal["test", "live"] = "test"
+    STRIPE_SECRET_KEY: str | None = None
+    STRIPE_PUBLISHABLE_KEY: str | None = None
+    STRIPE_WEBHOOK_SECRET: str | None = None
+    STRIPE_MODE: Literal["test", "live"] = "test"
 
     # Key mode
     KEY_MODE: Literal["platform", "byo"] = "platform"

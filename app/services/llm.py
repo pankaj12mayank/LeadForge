@@ -53,38 +53,48 @@ async def call_json(
     tokens = 0
     cost = 0.0
 
-    # Custom AI provider from the system vault: any OpenAI-compatible endpoint.
-    if not isinstance(provider, str) and getattr(provider, "kind", "") == "llm":
+    # AI provider from the system vault: OpenAI-compatible endpoints and the
+    # legacy Ollama native API both work here.
+    provider_kind = getattr(provider, "kind", "") if not isinstance(provider, str) else ""
+    if provider_kind in {"llm", "ai"}:
+        config = dict(getattr(provider, "config", {}) or {})
+        flavor = str(config.get("provider") or config.get("type") or "custom").lower()
         base_url = (getattr(provider, "base_url", "") or "").rstrip("/")
+        if not base_url and flavor == "openai":
+            base_url = "https://api.openai.com/v1"
         if not base_url:
-            raise LLMError("Custom AI provider has no Base URL")
+            raise LLMError("AI provider has no Base URL")
         headers = {"Content-Type": "application/json"}
         api_key = getattr(provider, "api_key", None)
-        if api_key:
+        if api_key and flavor != "ollama":
             headers["Authorization"] = f"Bearer {api_key}"
         model = getattr(provider, "model", None) or "default"
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
+        use_ollama_api = flavor == "ollama" and not base_url.endswith("/v1")
+        url = f"{base_url}/api/chat" if use_ollama_api else f"{base_url}/chat/completions"
+        request_json: dict[str, object] = {"model": model, "messages": messages}
+        if use_ollama_api:
+            request_json.update({"stream": False, "format": "json"})
+        else:
+            request_json["temperature"] = 0.2
         last_err: str | None = None
         for attempt in range(settings.LLM_MAX_RETRIES):
             try:
                 async with httpx.AsyncClient(timeout=settings.LLM_TIMEOUT) as client:
-                    resp = await client.post(
-                        f"{base_url}/chat/completions",
-                        headers=headers,
-                        json={
-                            "model": model,
-                            "messages": [
-                                {"role": "system", "content": system},
-                                {"role": "user", "content": user},
-                            ],
-                            "temperature": 0.2,
-                        },
-                    )
+                    resp = await client.post(url, headers=headers, json=request_json)
                     resp.raise_for_status()
                     payload = resp.json()
-                raw = payload["choices"][0]["message"]["content"] or ""
-                tokens = int(payload.get("usage", {}).get("total_tokens", 0) or 0)
+                if use_ollama_api:
+                    raw = str(payload.get("message", {}).get("content") or "")
+                    tokens = 0
+                else:
+                    raw = str(payload["choices"][0]["message"]["content"] or "")
+                    tokens = int(payload.get("usage", {}).get("total_tokens", 0) or 0)
                 data = json.loads(_extract_json(raw))
-                return LLMResult(schema.model_validate(data), raw, "custom", tokens, 0.0)
+                return LLMResult(schema.model_validate(data), raw, flavor or "custom", tokens, 0.0)
             except Exception as exc:  # noqa: BLE001
                 last_err = str(exc)
                 log.warning("custom AI attempt %s failed: %s", attempt + 1, last_err)
@@ -144,3 +154,41 @@ async def call_json(
 
     # provider == "none": deterministic placeholder, no LLM call
     return LLMResult(None, "", "none", 0, 0.0)
+
+
+async def call_json_with_failover(
+    system: str,
+    user: str,
+    schema: type[T],
+    *,
+    db=None,
+    provider: object = None,
+    providers: list[object] | None = None,
+    rotate: bool = True,
+) -> LLMResult[T]:
+    """Call the rotated AI provider, falling back to the rest of the vault pool.
+
+    A single-provider installation behaves exactly like `call_json`. When the
+    vault has multiple configured providers, the first candidate rotates on
+    every call and a failed candidate is skipped before the error reaches the
+    job planner or the lead scorer.
+    """
+    if providers is not None:
+        candidates: list[object] = list(providers)
+    elif provider is not None:
+        candidates = [provider]
+    elif db is not None:
+        from app.services.provider_vault import ai_provider_candidates
+
+        candidates = list(ai_provider_candidates(db, rotate=rotate))
+    else:
+        candidates = [settings.LLM_PROVIDER]
+
+    errors: list[str] = []
+    for candidate in candidates:
+        try:
+            return await call_json(system, user, schema, provider=candidate)
+        except LLMError as exc:
+            errors.append(str(exc))
+            log.warning("AI candidate failed, trying next provider: %s", exc)
+    raise LLMError("All configured AI providers failed: " + " | ".join(errors[-3:]))

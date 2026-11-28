@@ -4,7 +4,9 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.services.llm import call_json
+from app.config import settings
+from app.services.llm import call_json_with_failover
+from app.services.provider_vault import ai_provider_candidates
 
 
 class LeadScore(BaseModel):
@@ -47,12 +49,29 @@ def _rule_score(lead: dict, is_pro: bool) -> dict:
     return {"score": score, "tier": tier, "pain_point": None, "reason": reason or "rule-based score", "opener": opener}
 
 
-async def score_leads(leads: list[dict[str, Any]], *, is_pro: bool, llm_provider=None) -> list[dict[str, Any]]:
+async def score_leads(
+    leads: list[dict[str, Any]],
+    *,
+    is_pro: bool,
+    llm_provider=None,
+    db=None,
+) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
-    from app.config import settings
 
-    custom_llm = llm_provider is not None and getattr(llm_provider, "kind", "") == "llm" and getattr(llm_provider, "configured", False)
-    if not custom_llm and settings.LLM_PROVIDER == "none":
+    # Scoring and planning share the same rotated, failing-over AI pool.
+    if db is not None:
+        candidates: list[object] = list(ai_provider_candidates(db))
+    else:
+        provider = llm_provider or settings.LLM_PROVIDER
+        if not isinstance(provider, str) and not (provider.enabled and provider.configured):
+            provider = "none"
+        candidates = [provider]
+    has_ai = any(
+        not isinstance(item, str) and getattr(item, "kind", "") in {"llm", "ai"}
+        or isinstance(item, str) and item in {"openai", "ollama"}
+        for item in candidates
+    )
+    if not has_ai:
         for lead in leads:
             merged = dict(lead)
             merged.update(_rule_score(lead, is_pro))
@@ -69,7 +88,7 @@ async def score_leads(leads: list[dict[str, Any]], *, is_pro: bool, llm_provider
         merged = dict(lead)
         try:
             user = f"Lead: {lead}"
-            result = await call_json(system, user, LeadScore, provider=custom_llm and llm_provider or None)
+            result = await call_json_with_failover(system, user, LeadScore, providers=candidates)
             obj = result.obj or LeadScore(score=50, tier="warm", pain_point=None, reason="llm score", opener=None)
             if not is_pro:
                 obj.opener = None

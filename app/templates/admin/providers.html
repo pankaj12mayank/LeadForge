@@ -1,111 +1,165 @@
 {% extends "layouts/admin.html" %}
 {% set active_page = 'providers' %}
-{% block title %}Provider Vault — LeadForge{% endblock %}
+{% block title %}Lead Sources — LeadForge{% endblock %}
 
-{% block content %}
-<div class="lf-view" style="display:flex;flex-direction:column;gap:20px;max-width:100%;box-sizing:border-box;">
-
-  <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
-    <p style="margin:0;color:var(--mut);font-size:14px;line-height:1.6;max-width:780px;">
-      Credentials are encrypted at rest. Values are masked everywhere; reveal works only while you hold the eye control.
-      The vault takes priority over <span class="mono">.env</span>. Public directories need no key.
-    </p>
-    <button type="button" class="lf-btn lf-primary-btn" onclick="lfOpenProviderModal('provider-new')">+ Add provider</button>
+{% macro source_card(p) %}
+<div class="lf-ws-card">
+  <div class="lf-ws-card-head">
+    <div style="min-width:0;">
+      <div style="font-weight:700;font-size:17px;color:var(--fg);">{{ p.name }}</div>
+      <div style="font-size:12px;color:var(--mut);margin-top:2px;">{{ p.category }} &bull; {{ p.kind }}</div>
+    </div>
+    <span class="lf-ws-pill">
+      <span class="lf-ws-dot {{ 'on' if p.enabled else '' }}"></span>
+      {{ 'Enabled' if p.enabled else 'Disabled' }}
+    </span>
   </div>
 
-  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;">
-    {% for p in providers %}
-    <div class="lf-card" style="padding:20px;border:1px solid var(--line);border-radius:18px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:14px;box-sizing:border-box;min-width:0;">
+  {% if p.requires_api_key %}
+  <div style="display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-width:0;">
+    <span style="font-size:11px;color:var(--mut);font-weight:700;white-space:nowrap;">KEY</span>
+    <span class="mono lf-secret-value" style="font-size:12px;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">{{ p.secret_mask if p.has_secret else 'Not configured' }}</span>
+    {% if p.has_secret %}
+    <button type="button" class="lf-eye" data-reveal="/admin/providers/{{ p.id }}/reveal" data-mask="{{ p.secret_mask }}"
+            aria-label="Reveal {{ p.name }} credential" title="Hold to reveal"
+            style="width:34px;height:34px;border:1px solid var(--line);border-radius:9px;background:var(--surf);color:var(--fg);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+    </button>
+    {% endif %}
+  </div>
+  {% else %}
+  <div class="lf-ws-note" style="padding:10px 12px;border:1px dashed var(--line);border-radius:10px;background:var(--bg);">
+    No API key required — this is a public / key-less source.
+  </div>
+  {% endif %}
 
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
-        <div style="min-width:0;">
-          <div style="font-weight:700;font-size:17px;color:var(--fg);">{{ p.name }}</div>
-          <div style="font-size:12px;color:var(--mut);margin-top:2px;">{{ p.category }} &bull; {{ p.kind }}</div>
+  <div class="lf-ws-detail">
+    {% if p.requires_api_key %}
+    <div>Env fallback: <span class="mono">{{ p.env_key or 'none' }}</span></div>
+    <div>Model: <span class="mono">{{ p.model or '—' }}</span></div>
+    {% endif %}
+    <div style="grid-column:1/-1;">Endpoint: <span class="mono">{{ p.base_url or '—' }}</span></div>
+  </div>
+
+  {% if p.last_test_status %}
+  <div class="lf-ws-note" style="color:{{ 'var(--ok)' if p.last_test_status == 'ok' else 'var(--bad)' }};">
+    {{ 'Connection healthy' if p.last_test_status == 'ok' else 'Last test failed' }} &bull; {{ p.last_tested_at }}
+    <div style="color:var(--mut);margin-top:2px;">{{ p.last_test_message }}</div>
+  </div>
+  {% endif %}
+
+  <div class="lf-ws-actions">
+    <form method="post" action="/admin/providers/{{ p.id }}/test" style="margin:0;">
+      <button type="submit" class="lf-btn lf-ghost" style="min-height:38px;padding:8px 12px;">Test source</button>
+    </form>
+    <button type="button" class="lf-btn lf-ghost" onclick="lfOpenProviderModal('provider-{{ p.id }}')" style="min-height:38px;padding:8px 12px;">Edit</button>
+    {% if p.is_custom %}
+    <form method="post" action="/admin/providers/{{ p.id }}/delete" style="margin:0;"
+          data-lf-confirm="Delete {{ p.name }}? This cannot be undone." data-lf-confirm-title="Delete lead source" data-lf-confirm-danger="1">
+      <button type="submit" class="lf-btn lf-btn-ghost-danger" style="min-height:38px;padding:8px 12px;">Delete</button>
+    </form>
+    {% endif %}
+  </div>
+
+  <div id="provider-{{ p.id }}" class="lf-modal lf-local-modal" hidden>
+    <div class="lf-modal-backdrop" onclick="lfCloseProviderModal('provider-{{ p.id }}')"></div>
+    <div class="lf-modal-content" style="max-width:680px;max-height:88vh;overflow:auto;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;">
+        <h2 style="margin:0;font-size:20px;color:var(--fg);">Edit {{ p.name }}</h2>
+        <button type="button" class="lf-btn lf-ghost" onclick="lfCloseProviderModal('provider-{{ p.id }}')">Close</button>
+      </div>
+      <form method="post" action="/admin/providers/{{ p.id }}/edit" style="display:flex;flex-direction:column;gap:12px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;">
+          <label style="font-size:13px;color:var(--fg);font-weight:700;">Display name<input name="display_name" class="lf-in" value="{{ p.name }}" required style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
+          <label style="font-size:13px;color:var(--fg);font-weight:700;">Kind
+            <select name="kind" class="lf-in" style="width:100%;box-sizing:border-box;margin-top:6px;">
+              {% for kind in ['source','enrichment','custom'] %}<option value="{{ kind }}" {{ 'selected' if p.kind == kind else '' }}>{{ kind|title }}</option>{% endfor %}
+            </select>
+          </label>
+          <label style="font-size:13px;color:var(--fg);font-weight:700;">Category<input name="category" class="lf-in" value="{{ p.category }}" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
+          {% if p.requires_api_key %}
+          <label style="font-size:13px;color:var(--fg);font-weight:700;">Model<input name="model" class="lf-in" value="{{ p.model }}" placeholder="e.g. gpt-4o-mini" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
+          {% endif %}
         </div>
-        <span style="display:inline-flex;align-items:center;gap:7px;padding:6px 10px;border-radius:999px;background:var(--surf2);border:1px solid var(--line);font-size:11px;font-weight:800;white-space:nowrap;color:var(--fg);">
-          <span style="width:8px;height:8px;border-radius:50%;background:{{ 'var(--ok)' if p.enabled else 'var(--mut)' }};"></span>
-          {{ 'Enabled' if p.enabled else 'Disabled' }}
-        </span>
-      </div>
-
-      <div style="display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-width:0;">
-        <span style="font-size:11px;color:var(--mut);font-weight:700;white-space:nowrap;">KEY</span>
-        <span class="mono" style="font-size:12px;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">{{ p.secret_mask }}</span>
-        {% if p.has_secret %}
-        <button type="button" class="lf-eye" data-reveal="/admin/providers/{{ p.id }}/reveal" data-mask="{{ p.secret_mask }}"
-                aria-label="Reveal {{ p.name }} credential" title="Hold to reveal"
-                style="width:34px;height:34px;border:1px solid var(--line);border-radius:9px;background:var(--surf);color:var(--fg);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-        </button>
+        <label style="font-size:13px;color:var(--fg);font-weight:700;">Base URL<input name="base_url" class="lf-in" value="{{ p.base_url }}" placeholder="https://api.example.com/v1" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
+        {% if p.requires_api_key %}
+        <input type="hidden" name="requires_api_key" value="on">
+        <label style="font-size:13px;color:var(--fg);font-weight:700;">API key / secret <span style="color:var(--mut);font-weight:400;">(leave blank to keep current)</span>
+          <input name="api_key" type="password" class="lf-in" autocomplete="new-password" style="width:100%;box-sizing:border-box;margin-top:6px;">
+        </label>
+        {% else %}
+        <input type="hidden" name="requires_api_key" value="">
+        <div class="lf-ws-note">This source works without an API key. No credential field is shown or stored.</div>
         {% endif %}
-      </div>
-
-      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;font-size:12px;color:var(--mut);">
-        <div>Env fallback: <span class="mono">{{ p.env_key or 'none' }}</span></div>
-        <div>Model: <span class="mono">{{ p.model or '—' }}</span></div>
-        <div style="grid-column:1/-1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Base URL: <span class="mono">{{ p.base_url or '—' }}</span></div>
-      </div>
-
-      {% if p.last_test_status %}
-      <div style="font-size:12px;color:{{ 'var(--ok)' if p.last_test_status == 'ok' else 'var(--bad)' }};">
-        {{ 'Connected' if p.last_test_status == 'ok' else 'Last test failed' }} &bull; {{ p.last_tested_at }}
-        <div style="color:var(--mut);margin-top:2px;">{{ p.last_test_message }}</div>
-      </div>
-      {% endif %}
-
-      <div style="margin-top:auto;display:flex;flex-wrap:wrap;gap:8px;">
-        <form method="post" action="/admin/providers/{{ p.id }}/test" style="margin:0;">
-          <button type="submit" class="lf-btn lf-ghost" style="min-height:38px;padding:8px 12px;">Test</button>
-        </form>
-        <button type="button" class="lf-btn lf-ghost" onclick="lfOpenProviderModal('provider-{{ p.id }}')" style="min-height:38px;padding:8px 12px;">Edit</button>
-        {% if p.is_custom %}
-        <form method="post" action="/admin/providers/{{ p.id }}/delete" style="margin:0;"
-              data-lf-confirm="Delete {{ p.name }}? This cannot be undone." data-lf-confirm-title="Delete provider" data-lf-confirm-danger="1">
-          <button type="submit" class="lf-btn lf-btn-ghost-danger" style="min-height:38px;padding:8px 12px;">Delete</button>
-        </form>
-        {% endif %}
-        {% if p.kind == 'llm' %}
-        <button type="button" class="lf-btn lf-ghost lf-fetch-models" data-models="/admin/providers/{{ p.id }}/models" style="min-height:38px;padding:8px 12px;">Fetch models</button>
-        {% endif %}
-      </div>
-
-      <div id="provider-{{ p.id }}" class="lf-modal lf-local-modal" hidden>
-        <div class="lf-modal-backdrop" onclick="lfCloseProviderModal('provider-{{ p.id }}')"></div>
-        <div class="lf-modal-content" style="max-width:680px;max-height:88vh;overflow:auto;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;">
-            <h2 style="margin:0;font-size:20px;color:var(--fg);">Edit {{ p.name }}</h2>
-            <button type="button" class="lf-btn lf-ghost" onclick="lfCloseProviderModal('provider-{{ p.id }}')">Close</button>
-          </div>
-          <form method="post" action="/admin/providers/{{ p.id }}/edit" style="display:flex;flex-direction:column;gap:12px;">
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;">
-              <label style="font-size:13px;color:var(--fg);font-weight:700;">Display name<input name="display_name" class="lf-in" value="{{ p.name }}" required style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
-              <label style="font-size:13px;color:var(--fg);font-weight:700;">Kind
-                <select name="kind" class="lf-in" style="width:100%;box-sizing:border-box;margin-top:6px;">
-                  {% for kind in ['source','enrichment','llm','email','billing','custom'] %}<option value="{{ kind }}" {{ 'selected' if p.kind == kind else '' }}>{{ kind|title }}</option>{% endfor %}
-                </select>
-              </label>
-              <label style="font-size:13px;color:var(--fg);font-weight:700;">Category<input name="category" class="lf-in" value="{{ p.category }}" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
-              <label style="font-size:13px;color:var(--fg);font-weight:700;">Model<input name="model" class="lf-in" value="{{ p.model }}" placeholder="e.g. gpt-4o-mini" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
-            </div>
-            <label style="font-size:13px;color:var(--fg);font-weight:700;">Base URL<input name="base_url" class="lf-in" value="{{ p.base_url }}" placeholder="https://api.example.com/v1" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
-            <label style="font-size:13px;color:var(--fg);font-weight:700;">API key / secret <span style="color:var(--mut);font-weight:400;">(leave blank to keep current)</span>
-              <input name="api_key" type="password" class="lf-in" autocomplete="new-password" style="width:100%;box-sizing:border-box;margin-top:6px;">
-            </label>
-            <label style="font-size:13px;color:var(--fg);font-weight:700;">Config JSON <span style="color:var(--mut);font-weight:400;">(non-secret values only)</span>
-              <textarea name="config_json" class="lf-in mono" rows="4" style="width:100%;box-sizing:border-box;margin-top:6px;">{{ p.config_json | tojson(indent=2) }}</textarea>
-            </label>
-            <div style="display:flex;flex-wrap:wrap;gap:18px;font-size:13px;color:var(--fg);">
-              <label><input type="checkbox" name="enabled" value="on" {{ 'checked' if p.enabled else '' }}> Enabled</label>
-              <label><input type="checkbox" name="is_public" value="on" {{ 'checked' if p.is_public else '' }}> Public / no key required</label>
-            </div>
-            <div style="display:flex;justify-content:flex-end;gap:10px;padding-top:8px;">
-              <button type="button" class="lf-btn lf-ghost" onclick="lfCloseProviderModal('provider-{{ p.id }}')">Cancel</button>
-              <button type="submit" class="lf-btn lf-primary-btn">Save provider</button>
-            </div>
-          </form>
+        <label style="font-size:13px;color:var(--fg);font-weight:700;">Config JSON <span style="color:var(--mut);font-weight:400;">(non-secret values only)</span>
+          <textarea name="config_json" class="lf-in mono" rows="4" style="width:100%;box-sizing:border-box;margin-top:6px;">{{ p.config_json | tojson(indent=2) }}</textarea>
+        </label>
+        <div style="display:flex;flex-wrap:wrap;gap:18px;font-size:13px;color:var(--fg);">
+          <label><input type="checkbox" name="enabled" value="on" {{ 'checked' if p.enabled else '' }}> Enabled</label>
+          <label><input type="checkbox" name="is_public" value="on" {{ 'checked' if p.is_public else '' }}> Public / no key required</label>
         </div>
-      </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;padding-top:8px;">
+          <button type="button" class="lf-btn lf-ghost" onclick="lfCloseProviderModal('provider-{{ p.id }}')">Cancel</button>
+          <button type="submit" class="lf-btn lf-primary-btn">Save source</button>
+        </div>
+      </form>
     </div>
+  </div>
+</div>
+{% endmacro %}
+
+{% block content %}
+{% set public_dirs = providers|selectattr('is_public')|list %}
+{% set api_sources = providers|rejectattr('is_public')|list %}
+{% set enabled_count = providers|selectattr('enabled')|list|length %}
+
+<div class="lf-view lf-workspace lf-workspace-sources" style="display:flex;flex-direction:column;gap:20px;">
+
+  <div class="lf-ws-hero">
+    <div>
+      <div class="lf-section-label">LEAD ACQUISITION</div>
+      <h2>Source control</h2>
+      <p>Connect paid APIs or keep the free public directories enabled. Tested and enabled sources are used automatically by the scraper — no manual job setup.</p>
+    </div>
+    <div class="lf-ws-steps">
+      <span class="lf-ws-step"><b>1</b>Connect</span>
+      <span class="lf-ws-step"><b>2</b>Test</span>
+      <span class="lf-ws-step"><b>3</b>Enable</span>
+      <span class="lf-ws-step"><b>4</b>Auto scrape</span>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;">
+    <div class="lf-ws-stat"><span>Sources</span><strong>{{ providers|length }}</strong></div>
+    <div class="lf-ws-stat"><span>Enabled</span><strong>{{ enabled_count }}</strong></div>
+    <div class="lf-ws-stat"><span>Public directories</span><strong>{{ public_dirs|length }}</strong></div>
+    <div class="lf-ws-stat"><span>API backed</span><strong>{{ api_sources|length }}</strong></div>
+  </div>
+
+  <div class="lf-ws-section-title">
+    <h3>Public directories — auto configured</h3>
+    <span>No keys required. Enabled by default and used for business lead discovery.</span>
+  </div>
+  <div class="lf-ws-grid">
+    {% for p in public_dirs %}
+      {{ source_card(p) }}
+    {% else %}
+      <div class="lf-ws-empty">No public directory sources are configured.</div>
+    {% endfor %}
+  </div>
+
+  <div class="lf-ws-section-title">
+    <h3>API &amp; enrichment providers</h3>
+    <span>Add a key, test the connection, then leave it enabled for automatic enrichment.</span>
+  </div>
+  <div style="display:flex;justify-content:flex-end;">
+    <button type="button" class="lf-btn lf-primary-btn" onclick="lfOpenProviderModal('provider-new')">+ Add lead source</button>
+  </div>
+  <div class="lf-ws-grid">
+    {% for p in api_sources %}
+      {{ source_card(p) }}
+    {% else %}
+      <div class="lf-ws-empty">No API lead sources configured yet.</div>
     {% endfor %}
   </div>
 
@@ -113,41 +167,58 @@
     <div class="lf-modal-backdrop" onclick="lfCloseProviderModal('provider-new')"></div>
     <div class="lf-modal-content" style="max-width:680px;max-height:88vh;overflow:auto;">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;">
-        <h2 style="margin:0;font-size:20px;color:var(--fg);">Add provider</h2>
+        <h2 style="margin:0;font-size:20px;color:var(--fg);">Add lead source</h2>
         <button type="button" class="lf-btn lf-ghost" onclick="lfCloseProviderModal('provider-new')">Close</button>
       </div>
       <form method="post" action="/admin/providers/new" style="display:flex;flex-direction:column;gap:12px;">
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;">
-          <label style="font-size:13px;color:var(--fg);font-weight:700;">Key<input name="key" class="lf-in" placeholder="my_custom_ai" required style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
+          <label style="font-size:13px;color:var(--fg);font-weight:700;">Key<input name="key" class="lf-in" placeholder="my_custom_source" required style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
           <label style="font-size:13px;color:var(--fg);font-weight:700;">Display name<input name="display_name" class="lf-in" required style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
           <label style="font-size:13px;color:var(--fg);font-weight:700;">Kind
             <select name="kind" class="lf-in" style="width:100%;box-sizing:border-box;margin-top:6px;">
-              {% for kind in ['custom','llm','source','enrichment','email','billing'] %}<option value="{{ kind }}">{{ kind|title }}</option>{% endfor %}
+              {% for kind in ['source','enrichment','custom'] %}<option value="{{ kind }}">{{ kind|title }}</option>{% endfor %}
             </select>
           </label>
-          <label style="font-size:13px;color:var(--fg);font-weight:700;">Category<input name="category" class="lf-in" value="Custom" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
+          <label style="font-size:13px;color:var(--fg);font-weight:700;">Category<input name="category" class="lf-in" value="Lead data" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
           <label style="font-size:13px;color:var(--fg);font-weight:700;">Base URL<input name="base_url" class="lf-in" placeholder="https://api.example.com/v1" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
-          <label style="font-size:13px;color:var(--fg);font-weight:700;">Model<input name="model" class="lf-in" placeholder="model-id" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
+          <label id="lf-new-model-field" style="font-size:13px;color:var(--fg);font-weight:700;">Model<input name="model" class="lf-in" placeholder="model-id" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
         </div>
-        <label style="font-size:13px;color:var(--fg);font-weight:700;">API key<input name="api_key" type="password" class="lf-in" autocomplete="new-password" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
+        <label id="lf-new-key-field" style="font-size:13px;color:var(--fg);font-weight:700;">API key
+          <input name="api_key" type="password" class="lf-in" autocomplete="new-password" style="width:100%;box-sizing:border-box;margin-top:6px;">
+        </label>
         <label style="font-size:13px;color:var(--fg);font-weight:700;">Config JSON<textarea name="config_json" class="lf-in mono" rows="3" style="width:100%;box-sizing:border-box;margin-top:6px;">{}</textarea></label>
         <div style="display:flex;flex-wrap:wrap;gap:18px;font-size:13px;color:var(--fg);">
           <label><input type="checkbox" name="enabled" value="on" checked> Enabled</label>
-          <label><input type="checkbox" name="is_public" value="on"> Public / no key required</label>
+          <label><input type="checkbox" id="lf-new-requires-key" name="requires_api_key" value="on" checked> Requires API key</label>
+          <label><input type="checkbox" id="lf-new-public" name="is_public" value="on"> Public / no key required</label>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:10px;padding-top:8px;">
           <button type="button" class="lf-btn lf-ghost" onclick="lfCloseProviderModal('provider-new')">Cancel</button>
-          <button type="submit" class="lf-btn lf-primary-btn">Add provider</button>
+          <button type="submit" class="lf-btn lf-primary-btn">Add source</button>
         </div>
       </form>
     </div>
   </div>
-
 </div>
 
 <script>
 function lfOpenProviderModal(id) { var el = document.getElementById(id); if (el) { el.hidden = false; document.body.style.overflow = 'hidden'; } }
 function lfCloseProviderModal(id) { var el = document.getElementById(id); if (el) { el.hidden = true; document.body.style.overflow = ''; } }
+function lfSyncNewKey() {
+  var requires = document.getElementById('lf-new-requires-key');
+  var field = document.getElementById('lf-new-key-field');
+  var model = document.getElementById('lf-new-model-field');
+  if (requires && field) field.hidden = !requires.checked;
+  if (requires && model) model.hidden = !requires.checked;
+}
+var lfRequiresKey = document.getElementById('lf-new-requires-key');
+var lfPublicSource = document.getElementById('lf-new-public');
+if (lfRequiresKey) lfRequiresKey.addEventListener('change', lfSyncNewKey);
+if (lfPublicSource) lfPublicSource.addEventListener('change', function () {
+  if (this.checked && lfRequiresKey) lfRequiresKey.checked = false;
+  lfSyncNewKey();
+});
+lfSyncNewKey();
 
 document.querySelectorAll('[data-reveal]').forEach(function (btn) {
   var restore = function () { var span = btn.parentElement.querySelector('.lf-secret-value'); if (span) { span.textContent = btn.dataset.mask; span.classList.remove('revealed'); } };
@@ -163,28 +234,10 @@ document.querySelectorAll('[data-reveal]').forEach(function (btn) {
         if (span && result.data.secret) { span.textContent = result.data.secret; span.classList.add('revealed'); }
       }).catch(function () { lfShowToast('bad', 'Reveal failed', 'Could not load credential.'); });
   };
-  var existing = btn.parentElement.querySelector('.mono');
-  if (existing) { existing.classList.add('lf-secret-value'); }
   btn.addEventListener('mouseenter', reveal);
   btn.addEventListener('focus', reveal);
   btn.addEventListener('mouseleave', restore);
   btn.addEventListener('blur', restore);
-});
-
-document.querySelectorAll('.lf-fetch-models').forEach(function (btn) {
-  btn.addEventListener('click', function () {
-    fetch(btn.dataset.models, { method: 'POST' })
-      .then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
-      .then(function (result) {
-        if (!result.ok) {
-          if (!lfToastPayload(result.data)) lfShowToast('bad', 'Model fetch failed', 'Check provider settings.');
-          return;
-        }
-        var models = result.data.models || [];
-        lfShowToast(models.length ? 'ok' : 'warn', models.length ? 'Models fetched' : 'No models',
-          models.length ? models.slice(0, 8).join(', ') + (models.length > 8 ? '…' : '') : 'Check base URL and key.');
-      }).catch(function () { lfShowToast('bad', 'Model fetch failed', 'Check provider settings.'); });
-  });
 });
 </script>
 {% endblock %}

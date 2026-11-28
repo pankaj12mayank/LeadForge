@@ -9,6 +9,7 @@ from app.auth.security import hash_password
 from app.config import settings
 from app.db import get_db
 from app.models import Membership, OrgRole, Organization, Plan, Role, Subscription, User
+from app.pagination import paginate, page_url as build_page_url
 from app.responses import not_found, redirect_with_toast
 
 router = APIRouter()
@@ -41,16 +42,19 @@ def team_page(
     user=Depends(require_user),
     membership: Membership = Depends(current_membership),
     org_id: int = Depends(current_org_id),
+    page: int = 1,
+    per_page: int = 10,
     db: Session = Depends(get_db),
 ):
     seats, used = _org_plan(db, org_id)
-    members = (
+    query = (
         db.query(User, Membership)
         .join(Membership, Membership.user_id == User.id)
         .filter(Membership.org_id == org_id)
         .order_by(Membership.id)
-        .all()
     )
+    paged = paginate(query, page, per_page)
+    members = paged["rows"]
     rows = [{
         "membership_id": m.id,
         "user_id": u.id,
@@ -67,6 +71,12 @@ def team_page(
         page_title="Team",
         page_sub="Workspace members and included seats",
         members=rows,
+        page=paged["page"],
+        total_pages=paged["total_pages"],
+        per_page=paged["per_page"],
+        range_text=paged["range_text"] + " members",
+        base_url=build_page_url("/team"),
+        filters={},
         seats=seats,
         used=used,
         remaining=max(0, seats - used),
