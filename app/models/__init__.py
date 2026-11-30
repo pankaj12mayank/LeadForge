@@ -74,6 +74,9 @@ class Organization(Base):
     name: Mapped[str] = mapped_column(String(255))
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # Phase 4 — compliance metadata, configured per deployment/customer.
+    data_region: Mapped[str] = mapped_column(String(32), default="us-east", nullable=False)
+    sale_opt_out: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     memberships: Mapped[list["Membership"]] = relationship(back_populates="org", cascade="all, delete-orphan")
 
@@ -570,6 +573,40 @@ class EmailTemplate(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class PrivacyRequestType(str, enum.Enum):
+    access = "access"
+    export = "export"
+    delete = "delete"
+    opt_out = "opt_out"
+
+
+class PrivacyRequestStatus(str, enum.Enum):
+    open = "open"
+    completed = "completed"
+    rejected = "rejected"
+
+
+class PrivacyRequest(Base):
+    """DSAR record with a fixed statutory due date."""
+
+    __tablename__ = "privacy_requests"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    requested_by: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    kind: Mapped[PrivacyRequestType] = mapped_column(
+        Enum(PrivacyRequestType), default=PrivacyRequestType.access
+    )
+    subject_email: Mapped[str] = mapped_column(String(255), default="")
+    subject_domain: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[PrivacyRequestStatus] = mapped_column(
+        Enum(PrivacyRequestStatus), default=PrivacyRequestStatus.open, index=True
+    )
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class BlogPost(Base):

@@ -24,6 +24,18 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     SENTRY_DSN: str | None = None
     CSRF_ENFORCE: bool = True
+    SECRET_KEY_PREVIOUS: str | None = None
+    SECURITY_HEADERS_ENABLED: bool = True
+    PII_LOG_REDACTION: bool = True
+
+    # Phase 4 — privacy/compliance (configuration only; no prod code edits)
+    DATA_REGION: str = "us-east"
+    LAUNCH_REGIONS: str = ""
+    DPA_SIGNED: bool = False
+    DPIA_SIGNED: bool = False
+    SUBPROCESSORS_URL: str = ""
+    PRIVACY_EMAIL: str = "privacy@leadforge.local"
+    DSAR_SLA_DAYS: int = 30
 
     # Database
     DATABASE_URL: str = "postgresql+psycopg2://postgres:postgres@127.0.0.1:5432/leadforge"
@@ -130,6 +142,28 @@ class Settings(BaseSettings):
             "password",
         }:
             raise ValueError("Weak ADMIN_PASSWORD is not allowed in prod")
+        return self
+
+    @model_validator(mode="after")
+    def _enforce_regional_privacy_signoff(self) -> "Settings":
+        if not self.is_prod:
+            return self
+        regions = {
+            part.strip().lower()
+            for part in self.LAUNCH_REGIONS.split(",")
+            if part.strip()
+        }
+        restricted = regions & {"eu", "uk", "eu-uk", "europe", "gb"}
+        if restricted and not self.DPIA_SIGNED:
+            raise ValueError(
+                "EU/UK launch requires DPIA_SIGNED=true after legal sign-off"
+            )
+        if restricted and not self.DPA_SIGNED:
+            raise ValueError(
+                "EU/UK launch requires DPA_SIGNED=true after the customer DPA is executed"
+            )
+        if self.SECRET_KEY_PREVIOUS and self.SECRET_KEY_PREVIOUS == self.SECRET_KEY:
+            raise ValueError("SECRET_KEY_PREVIOUS must differ from SECRET_KEY")
         return self
 
     @property

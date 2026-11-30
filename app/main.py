@@ -22,6 +22,7 @@ from app.db import SessionLocal, database_status
 from app.models import *  # noqa: F401,F403
 from app.services.cms import get_cms
 from app.services.markdown import render_markdown
+from app.services.privacy import configure_log_redaction
 from app.services.seo import json_ld as build_json_ld
 from app.responses import hx_toast, redirect_with_toast
 
@@ -123,6 +124,7 @@ async def lifespan(app: FastAPI):
     """Start the embedded worker with the web app; no separate terminal needed."""
     global _worker_thread, _worker_stop
     logging.basicConfig(level=settings.LOG_LEVEL.upper())
+    configure_log_redaction()
 
     # Tests and dedicated-worker deployments must not run an embedded worker
     # inside the web process: leaked threads hold DB locks and cause deadlocks.
@@ -190,6 +192,27 @@ def create_app() -> FastAPI:
             headers={"Cache-Control": "no-store"},
         )
 
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        if settings.SECURITY_HEADERS_ENABLED:
+            response.headers.setdefault("X-Content-Type-Options", "nosniff")
+            response.headers.setdefault("X-Frame-Options", "DENY")
+            response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+            response.headers.setdefault(
+                "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
+            )
+            response.headers.setdefault(
+                "Content-Security-Policy",
+                "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+                "script-src 'self' 'unsafe-inline'; connect-src 'self'",
+            )
+            if settings.is_prod:
+                response.headers.setdefault(
+                    "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+                )
+        return response
+
     @app.get("/healthz", response_class=PlainTextResponse)
     async def healthz():
         return "ok"
@@ -199,7 +222,7 @@ def create_app() -> FastAPI:
     from app.auth.router import router as auth_router
     from app.routers import (
         landing, dashboard, searches, leads, billing, admin, api, team, cms as cms_router,
-        integrations,
+        integrations, privacy as privacy_router,
     )
 
     app.include_router(auth_router)
@@ -213,6 +236,7 @@ def create_app() -> FastAPI:
     app.include_router(admin.router)
     app.include_router(api.router)
     app.include_router(integrations.router)
+    app.include_router(privacy_router.router)
 
     @app.exception_handler(StarletteHTTPException)
     async def http_exc(request: Request, exc: StarletteHTTPException):

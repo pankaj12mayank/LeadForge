@@ -1,0 +1,54 @@
+{% extends "layouts/app.html" %}
+{% block title %}Privacy center — LeadForge{% endblock %}
+
+{% block content %}
+<div class="lf-view" style="display:flex;flex-direction:column;gap:20px;width:100%;max-width:100%;box-sizing:border-box;">
+  <div class="lf-card lf-card-static" style="padding:22px 24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);">
+    <h2 style="margin:0;font-size:20px;color:var(--fg);">Privacy &amp; data rights</h2>
+    <p style="margin:6px 0 0;font-size:13px;color:var(--mut);">Region: <strong>{{ data_region }}</strong> · Launch regions: {{ launch_regions }} · Contact: {{ privacy_email }}</p>
+    <p style="margin:6px 0 0;font-size:13px;color:var(--mut);">DPA: {{ 'signed' if dpa_signed else 'template available' }} · Subprocessors: <a href="{{ subprocessors_url }}" class="lf-link" style="color:var(--acc);">view list</a></p>
+  </div>
+
+  <div class="lf-card lf-card-static" style="padding:22px 24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);">
+    <h3 style="margin:0 0 12px;font-size:17px;color:var(--fg);">Submit a DSAR</h3>
+    <form method="post" action="/team/privacy/requests" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:end;">
+      <label style="font-size:13px;font-weight:700;color:var(--fg);">Type
+        <select name="kind" class="lf-in" style="width:100%;margin-top:6px;">
+          <option value="access">Access</option>
+          <option value="export">Export</option>
+          <option value="delete">Delete lead data</option>
+          <option value="opt_out">Do not sell / share</option>
+        </select>
+      </label>
+      <label style="font-size:13px;font-weight:700;color:var(--fg);">Subject email
+        <input name="subject_email" type="email" class="lf-in" style="width:100%;margin-top:6px;" placeholder="person@company.com">
+      </label>
+      <label style="font-size:13px;font-weight:700;color:var(--fg);">Note
+        <input name="note" class="lf-in" style="width:100%;margin-top:6px;" placeholder="Optional scope detail">
+      </label>
+      <button type="submit" class="lf-btn lf-primary-btn" style="min-height:44px;">Log request</button>
+    </form>
+  </div>
+
+  <div class="lf-card lf-card-static" style="padding:22px 24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);">
+    <h3 style="margin:0 0 12px;font-size:17px;color:var(--fg);">Requests</h3>
+    {% if requests %}
+    <table style="width:100%;border-collapse:collapse;font-size:13px;">
+      <thead><tr style="text-align:left;color:var(--mut);"><th>Type</th><th>Subject</th><th>Status</th><th>SLA</th><th>Due</th><th></th></tr></thead>
+      <tbody>
+      {% for row in requests %}
+        <tr style="border-top:1px solid var(--line);color:var(--fg);">
+          <td>{{ row.kind }}</td><td>{{ row.subject }}</td><td>{{ row.status }}</td>
+          <td>{{ row.sla }}</td><td>{{ row.due }}</td>
+          <td style="display:flex;gap:8px;">
+            {% if row.kind in ['access', 'export'] %}<a class="lf-link" style="color:var(--acc);" href="/team/privacy/requests/{{ row.id }}/download">Download</a>{% endif %}
+            <form method="post" action="/team/privacy/requests/{{ row.id }}/complete"><button type="submit" class="lf-btn lf-ghost" style="min-height:32px;padding:4px 10px;">Close</button></form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p style="color:var(--mut);font-size:13px;margin:0;">No privacy requests yet.</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

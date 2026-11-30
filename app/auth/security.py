@@ -22,7 +22,26 @@ def verify_password(password: str, hashed: str) -> bool:
         return False
 
 
-_serializer = URLSafeTimedSerializer(settings.SECRET_KEY, salt="leadforge-session")
+def _serializers(salt: str) -> list[URLSafeTimedSerializer]:
+    """Current key first, previous key second for zero-downtime rotation."""
+    keys = [settings.SECRET_KEY]
+    previous = getattr(settings, "SECRET_KEY_PREVIOUS", None)
+    if previous and previous != settings.SECRET_KEY:
+        keys.append(previous)
+    return [URLSafeTimedSerializer(key, salt=salt) for key in keys]
+
+
+def _dump(salt: str, payload) -> str:
+    return _serializers(salt)[0].dumps(payload)
+
+
+def _load(salt: str, token: str, max_age: int):
+    for serializer in _serializers(salt):
+        try:
+            return serializer.loads(token, max_age=max_age)
+        except (BadSignature, SignatureExpired, ValueError):
+            continue
+    return None
 
 
 def create_session_token(
@@ -31,24 +50,22 @@ def create_session_token(
     session_version: int = 0,
 ) -> str:
     """Create a signed session scoped to the user's current session version."""
-    return _serializer.dumps(
+    return _dump(
+        "leadforge-session",
         {
             "uid": user_id,
             "org_id": org_id,
             "sv": int(session_version),
             "purpose": "session",
-        }
+        },
     )
 
 
 def read_session_payload(token: str, max_age: int = 60 * 60 * 24 * 30) -> dict:
-    try:
-        data = _serializer.loads(token, max_age=max_age)
-        if not isinstance(data, dict) or data.get("purpose", "session") != "session":
-            return {}
-        return data
-    except (BadSignature, SignatureExpired, ValueError):
+    data = _load("leadforge-session", token, max_age)
+    if not isinstance(data, dict) or data.get("purpose", "session") != "session":
         return {}
+    return data
 
 
 def read_session_token(token: str, max_age: int = 60 * 60 * 24 * 30) -> int | None:
@@ -59,29 +76,22 @@ def read_session_token(token: str, max_age: int = 60 * 60 * 24 * 30) -> int | No
         return None
 
 
-_csrf = URLSafeTimedSerializer(settings.SECRET_KEY, salt="leadforge-csrf")
-
-
 def create_csrf_token(session_id: str) -> str:
-    return _csrf.dumps(session_id)
+    return _dump("leadforge-csrf", session_id)
 
 
 def verify_csrf_token(token: str, session_id: str, max_age: int = 60 * 60 * 2) -> bool:
-    try:
-        val = _csrf.loads(token, max_age=max_age)
-        return val == session_id
-    except (BadSignature, SignatureExpired):
-        return False
+    return _load("leadforge-csrf", token, max_age) == session_id
 
 
-_reset_serializer = URLSafeTimedSerializer(settings.SECRET_KEY, salt="leadforge-password-reset")
 RESET_MAX_AGE = 60 * 60  # 1 hour
 
 
 def create_reset_token(user_id: int) -> tuple[str, str]:
     """Return (raw token, sha256 hash). Only the hash belongs in the database."""
-    raw = _reset_serializer.dumps(
-        {"uid": user_id, "purpose": "reset", "jti": uuid.uuid4().hex}
+    raw = _dump(
+        "leadforge-password-reset",
+        {"uid": user_id, "purpose": "reset", "jti": uuid.uuid4().hex},
     )
     return raw, hash_reset_token(raw)
 
@@ -92,10 +102,7 @@ def hash_reset_token(token: str) -> str:
 
 def read_reset_token(token: str, max_age: int = RESET_MAX_AGE) -> int | None:
     """Password reset tokens can never be consumed as session tokens."""
-    try:
-        data = _reset_serializer.loads(token, max_age=max_age)
-    except (BadSignature, SignatureExpired, ValueError):
-        return None
+    data = _load("leadforge-password-reset", token, max_age)
     if not isinstance(data, dict) or data.get("purpose") != "reset":
         return None
     try:

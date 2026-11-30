@@ -4,6 +4,7 @@ set -euo pipefail
 
 DOMAIN="${DOMAIN:-leadforge.example.com}"
 APP_DIR="/opt/leadforge"
+APP_USER="${APP_USER:-leadforge}"
 PYTHON="${PYTHON:-python3}"
 
 echo "[setup] installing system packages..."
@@ -18,6 +19,10 @@ DB_PASSWORD="$(openssl rand -hex 24)"
 sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='$DB_USER'" | grep -q 1 || \
   sudo -u postgres psql -c "CREATE ROLE $DB_USER WITH LOGIN PASSWORD '$DB_PASSWORD';"
 sudo -u postgres createdb -O "$DB_USER" "$DB_NAME" 2>/dev/null || true
+
+echo "[setup] creating unprivileged service user..."
+id -u "$APP_USER" >/dev/null 2>&1 || \
+  useradd --system --user-group --home-dir "$APP_DIR" --shell /usr/sbin/nologin "$APP_USER"
 
 echo "[setup] creating app directory and venv..."
 mkdir -p "$APP_DIR"
@@ -41,15 +46,26 @@ DB_POOL_SIZE=5
 LLM_PROVIDER=none
 LLM_TIMEOUT=60
 LLM_MAX_RETRIES=3
-TRIAL_CREDITS=10
-TRIAL_DAYS=7
+TRIAL_CREDITS=25
+TRIAL_DAYS=14
 RATE_LIMIT_JOBS_PER_HOUR=20
 KEY_MODE=platform
+DATA_REGION=us-east
+LAUNCH_REGIONS=
+DPA_SIGNED=false
+DPIA_SIGNED=false
+SUBPROCESSORS_URL=https://$DOMAIN/legal/subprocessors
+PRIVACY_EMAIL=privacy@$DOMAIN
+DSAR_SLA_DAYS=30
+SECRET_KEY_PREVIOUS=
+SECURITY_HEADERS_ENABLED=true
+PII_LOG_REDACTION=true
 EOF
 echo "DATABASE_USER=$DB_USER" >> "$APP_DIR/.env.db"
 echo "DATABASE_PASSWORD=$DB_PASSWORD" >> "$APP_DIR/.env.db"
 echo "DATABASE_NAME=$DB_NAME" >> "$APP_DIR/.env.db"
 chmod 600 "$APP_DIR/.env" "$APP_DIR/.env.db"
+chown -R "$APP_USER":"$APP_USER" "$APP_DIR"
 
 echo "[setup] migrations + seed..."
 cd "$APP_DIR"
@@ -68,7 +84,12 @@ WorkingDirectory=$APP_DIR
 EnvironmentFile=$APP_DIR/.env
 ExecStart=$APP_DIR/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 Restart=always
-User=root
+User=$APP_USER
+Group=$APP_USER
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=$APP_DIR
 
 [Install]
 WantedBy=multi-user.target

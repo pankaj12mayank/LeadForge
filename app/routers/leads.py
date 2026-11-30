@@ -13,6 +13,7 @@ from app.responses import redirect_with_toast, safe_referer_target
 from app.services.exporter import iter_csv, iter_xlsx
 from app.services.quota import get_credits
 from app.services.search_utils import apply_lead_filters, lead_export_rows
+from app.services import suppression
 
 router = APIRouter()
 
@@ -164,7 +165,7 @@ def export_leads(
         source=source,
         sort="date",
     ).all()
-    rows = lead_export_rows(leads)
+    rows, suppressed_count = suppression.filter_leads(db, org_id, lead_export_rows(leads))
     if fmt == "csv":
         chunks = iter_csv(rows)
         media = "text/csv"
@@ -176,5 +177,8 @@ def export_leads(
     return StreamingResponse(
         chunks,
         media_type=media,
-        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{name}"',
+            "X-Suppressed-Leads": str(suppressed_count),
+        },
     )
