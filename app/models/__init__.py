@@ -10,6 +10,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     Enum,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -310,6 +311,9 @@ class Job(Base):
     lease_token: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     result_summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
@@ -337,13 +341,82 @@ class Lead(Base):
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     opener: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="new")
+    identity_key: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     raw: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
     __table_args__ = (
         UniqueConstraint("org_id", "linkedin_url", name="uq_lead_linkedin"),
         UniqueConstraint("org_id", "email", name="uq_lead_email"),
+        UniqueConstraint("org_id", "identity_key", name="uq_lead_identity"),
     )
+
+
+class LeadVerification(Base):
+    """Immutable verification result for one lead field."""
+
+    __tablename__ = "lead_verifications"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    lead_id: Mapped[int] = mapped_column(ForeignKey("leads.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(32))
+    provider: Mapped[str] = mapped_column(String(64), default="local")
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    raw: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
+class LeadProvenance(Base):
+    """Proof of where a delivered lead and its fields came from."""
+
+    __tablename__ = "lead_provenance"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    lead_id: Mapped[int] = mapped_column(ForeignKey("leads.id", ondelete="CASCADE"), index=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True, index=True)
+    source_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    source_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    field_paths: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    query_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    policy_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    raw_reference: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
+class SuppressionList(Base):
+    """Opt-out / do-not-contact identities, global or tenant-scoped."""
+
+    __tablename__ = "suppression_list"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int | None] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    normalized_value: Mapped[str] = mapped_column(String(512))
+    reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    source: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+    __table_args__ = (
+        UniqueConstraint("org_id", "kind", "normalized_value", name="uq_suppression_identity"),
+    )
+
+
+class CostEvent(Base):
+    """Per-job provider cost attribution for margin guardrails."""
+
+    __tablename__ = "cost_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int | None] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True, index=True)
+    provider: Mapped[str] = mapped_column(String(64), index=True)
+    operation: Mapped[str] = mapped_column(String(64), index=True)
+    units: Mapped[int] = mapped_column(Integer, default=1)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    success: Mapped[bool] = mapped_column(Boolean, default=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
 class WebhookEvent(Base):

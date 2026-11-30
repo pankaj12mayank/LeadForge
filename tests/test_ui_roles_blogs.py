@@ -805,7 +805,18 @@ def test_worker_admin_test_flag_no_longer_bypasses_billing(db, monkeypatch):
     db.commit()
     starting_credits = get_credits(org.id, db)
 
-    async def fake_execute(org_id, search, plan_features, target, providers=None, llm_provider=None, db=None):
+    async def fake_execute(
+        org_id, search, plan_features, target, providers=None, llm_provider=None, db=None,
+        **kwargs,
+    ):
+        from app.services import quota
+        state = kwargs.get("state")
+        if isinstance(state, dict):
+            state["reserved"] = 1
+        quota.reserve_credits(
+            org_id, 1, f"job {plan_features.get('job_id')}", db,
+            job_id=plan_features.get("job_id"),
+        )
         return (
             [{
                 "name": "Meera Nair",
@@ -829,7 +840,7 @@ def test_worker_admin_test_flag_no_longer_bypasses_billing(db, monkeypatch):
     refreshed = db.get(Job, job.id)
     assert refreshed.status == JobStatus.done
     assert refreshed.result_summary["delivered"] == 1
-    # 3 reserved, 1 delivered, 2 refunded -> 1 net credit consumed.
+    # Phase 2 reserves only delivered leads: 1 reserved, 1 delivered, no refund.
     assert refreshed.result_summary["credits_used"] == 1
     assert get_credits(org.id, db) == starting_credits - 1
     # Legacy flag no longer survives into the final billing summary.

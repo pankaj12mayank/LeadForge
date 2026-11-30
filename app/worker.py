@@ -11,12 +11,20 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, func, text
+from sqlalchemy import and_, func, or_, text
 
+from app.config import settings
 from app.db import SessionLocal
-from app.models import Job, JobStatus, Lead, Organization, Search, User
-from app.services import billing_state, enrich, merge, planner, quota, score, sources
+from app.models import (
+    Job, JobStatus, Lead, LeadProvenance, LeadVerification, Organization, Search, User,
+)
+from app.services import (
+    billing_state, cost, enrich, identity, merge, planner, quota, score, sources, suppression, verification,
+)
+from app.services.domain_cache import DomainCache
+from app.services.http import close_http_client, gather_limited, get_http_client
 from app.services.provider_vault import resolve_provider_map
+from app.services.sources.registry import policy_for
 
 log = logging.getLogger("leadforge.worker")
 POLL_INTERVAL = 3
@@ -148,62 +156,179 @@ def _notify_job_status(db, job: Job, event_key: str, context: dict) -> None:
         log.warning("job %s %s notification failed: %s", job.id, event_key, exc)
 
 
+def _mark_finished(job: Job, summary: dict | None = None) -> None:
+    if job.started_at is None:
+        return
+    finished = _now()
+    job.finished_at = finished
+    job.duration_ms = max(0, int((finished - job.started_at).total_seconds() * 1000))
+    if summary is not None:
+        summary["duration_ms"] = job.duration_ms
+
+
 def _fail_job(db, job: Job, error: str) -> None:
     job.status = JobStatus.failed
     job.error = error[:2000]
+    _mark_finished(job)
     db.commit()
     _notify_job_status(db, job, "job_failed", {"error": job.error or "Unknown error"})
 
 
 def _done_job(db, job: Job, summary: dict) -> None:
     job.status = JobStatus.done
+    _mark_finished(job, summary)
     job.result_summary = summary
     db.commit()
     _notify_job_status(db, job, "job_done", {"lead_count": int(summary.get("delivered") or 0)})
 
 
-async def _run_sources(org_id, features, plan, limit, providers=None):
-    srcs = sources.get_sources(features, providers)
-    coros = [s.search(plan.filters, limit) for s in srcs]
-    results = await asyncio.gather(*coros, return_exceptions=True)
+_enrich_cache = DomainCache()
+
+
+async def _run_sources(
+    org_id, features, plan, limit, providers=None, *, client=None, db=None, job_id=None
+):
+    srcs = sources.get_sources(
+        features, providers, region=getattr(plan, "region", None), client=client
+    )
+    results = await gather_limited(
+        srcs,
+        lambda src: src.search(plan.filters, limit, client=client),
+        limit=settings.SOURCE_CONCURRENCY,
+        return_exceptions=True,
+    )
     leads = []
-    for s, res in zip(srcs, results):
-        if isinstance(res, Exception):
-            log.warning("source %s failed: %s", s.name, res)
+    query_hash = cost.query_hash(plan.filters)
+    for src, res in zip(srcs, results):
+        failed = isinstance(res, BaseException)
+        if failed:
+            log.warning("source %s failed: %s", src.name, res)
             continue
+        policy = getattr(src, "policy", None) or policy_for(src.name).as_dict()
         for lead in res or []:
             lead["org_id"] = org_id
+            lead["source"] = lead.get("source") or src.name
+            lead["_lf_policy"] = policy
+            lead["_lf_provenance"] = {
+                "source_key": src.name,
+                "source_type": policy.get("cost_class", "free"),
+                "source_url": cost.source_reference(lead),
+                "query_hash": query_hash,
+                "captured_at": _now().isoformat(),
+            }
             leads.append(lead)
+        if db is not None:
+            estimate = cost.SOURCE_COST_USD.get(src.name, 0.0)
+            if estimate:
+                cost.record_cost(
+                    db,
+                    provider=src.name,
+                    operation="source_search",
+                    cost_usd=estimate,
+                    org_id=org_id,
+                    job_id=job_id,
+                    units=len(res or []),
+                    success=True,
+                )
     return leads
 
 
-async def _execute_job(org_id, search, plan_features, target, providers=None, llm_provider=None, db=None):
+async def _execute_job(
+    org_id, search, plan_features, target, providers=None, llm_provider=None, db=None,
+    *, job_id=None, state=None, client=None, cache=None,
+):
     providers = providers or {}
+    state = state if state is not None else {}
+    client = client or get_http_client()
+    cache = cache or _enrich_cache
     plan_obj = await planner.plan_query(
         search.query if search else "leads", features=plan_features, db=db
     )
-    raw_leads = await _run_sources(org_id, plan_features, plan_obj, target, providers)
+    raw_leads = await _run_sources(
+        org_id, plan_features, plan_obj, target, providers,
+        client=client, db=db, job_id=job_id,
+    )
+
+    # Dedupe and suppress before any credit is reserved: re-runs and opted-out
+    # identities must never consume wallet balance.
     merged = merge.merge_incoming(raw_leads)
+    deduplicated = len(merged)
+    if db is not None:
+        merged, suppressed = suppression.filter_leads(db, org_id, merged)
+    else:
+        suppressed = 0
+    if db is not None:
+        merged = merge.merge_against_org(merged, org_id, db)
     delivered = merged[:target]
+    reserved = len(delivered)
+
+    if db is not None and job_id is not None:
+        quota.reserve_credits(org_id, reserved, f"job {job_id}", db, job_id=job_id)
+    state["reserved"] = reserved
+    state["region"] = getattr(plan_obj, "region", None)
 
     keys = {}
     for name in ("apollo", "hunter", "skrapp"):
         snap = providers.get(name)
         if snap and snap.configured:
             keys[name] = snap.api_key
-    delivered = await enrich.enrich_batch(delivered, keys)
+    delivered = await enrich.enrich_batch(delivered, keys, client=client, cache=cache)
+    if db is not None:
+        for lead in delivered:
+            spend = float(lead.pop("_enrichment_cost_usd", 0.0) or 0.0)
+            if spend:
+                cost.record_cost(
+                    db,
+                    provider=lead.get("enrichment_source") or "enrichment",
+                    operation="email_enrich",
+                    cost_usd=spend,
+                    org_id=org_id,
+                    job_id=job_id,
+                    success=bool(lead.get("email")),
+                )
+
     features = plan_features or {}
     is_pro = features.get("scoring") == "full" or features.get("code") in {
         "pro", "growth", "scale", "enterprise",
     }
     delivered = await score.score_leads(
-        delivered, is_pro=is_pro, llm_provider=llm_provider, db=db
+        delivered, is_pro=is_pro, llm_provider=llm_provider, db=db,
+        org_id=org_id, job_id=job_id,
     )
+    for lead in delivered:
+        lead["_lf_verifications"] = verification.verify_lead(lead)
+
     return delivered, {
         "target_count": target,
         "collected": len(raw_leads),
-        "deduplicated": len(merged),
+        "deduplicated": deduplicated,
+        "suppressed": suppressed,
+        "post_org_dedupe": len(merged),
+        "reserved": reserved,
+        "region": getattr(plan_obj, "region", None),
+        "query_hash": cost.query_hash(plan_obj.filters),
     }
+
+
+async def _run_pipeline(
+    org_id, search, plan_features, target, providers, llm_provider, db, *, job_id, state, client=None
+):
+    """Run one job with an event-loop-scoped shared HTTP client.
+
+    `process_job` uses `asyncio.run` per job. Closing a process-wide client at
+    the end of that loop prevents pooled connections from being reused by a
+    later, different event loop.
+    """
+    owns_client = client is None
+    client = client or get_http_client()
+    try:
+        return await _execute_job(
+            org_id, search, plan_features, target, providers, llm_provider, db,
+            job_id=job_id, state=state, client=client,
+        )
+    finally:
+        if owns_client:
+            await close_http_client()
 
 
 def _normalize_identity(value) -> str | None:
@@ -215,16 +340,23 @@ def _normalize_identity(value) -> str | None:
 
 def _lead_exists_filters(org_id: int, lead: dict):
     """Build predicates only for identity values actually present on the lead."""
-    filters = [Lead.org_id == org_id]
+    conditions = []
+    identity_key = lead.get("identity_key") or identity.identity_value(lead)
     email = _normalize_identity(lead.get("email"))
     linkedin = _normalize_identity(lead.get("linkedin_url"))
+    domain = identity.norm_domain(lead.get("domain"))
+    name = identity.norm(lead.get("name"))
+    if identity_key:
+        conditions.append(Lead.identity_key == identity_key)
     if email:
-        filters.append(func.lower(Lead.email) == email)
+        conditions.append(func.lower(Lead.email) == email)
     if linkedin:
-        filters.append(func.lower(Lead.linkedin_url) == linkedin)
-    if len(filters) == 1:
+        conditions.append(func.lower(Lead.linkedin_url) == linkedin)
+    if domain and name:
+        conditions.append(and_(func.lower(Lead.domain) == domain, func.lower(Lead.name) == name))
+    if not conditions:
         return None
-    return and_(*filters)
+    return and_(Lead.org_id == org_id, or_(*conditions))
 
 
 def _job_owned(db, job: Job, lease_token: str | None) -> bool:
@@ -239,8 +371,32 @@ def _job_owned(db, job: Job, lease_token: str | None) -> bool:
     return row is not None
 
 
+def _provenance_for(
+    lead: dict, lead_id: int, org_id: int, job_id: int | None, summary: dict
+) -> LeadProvenance:
+    meta = lead.get("_lf_provenance") or {}
+    policy = lead.get("_lf_policy") or policy_for(str(lead.get("source") or "unknown")).as_dict()
+    field_paths = [key for key in (
+        "name", "title", "company", "domain", "email", "phone", "linkedin_url", "location"
+    ) if lead.get(key)]
+    return LeadProvenance(
+        lead_id=lead_id,
+        org_id=org_id,
+        job_id=job_id,
+        source_key=meta.get("source_key") or lead.get("source") or "unknown",
+        source_type=meta.get("source_type") or policy.get("cost_class") or "unknown",
+        source_url=meta.get("source_url") or cost.source_reference(lead),
+        field_paths=field_paths,
+        query_hash=meta.get("query_hash") or summary.get("query_hash"),
+        captured_at=_now(),
+        policy_snapshot=policy,
+        raw_reference={"raw": lead.get("raw"), "enrichment_source": lead.get("enrichment_source")},
+    )
+
+
 def process_job(job_id: int) -> None:
     db = SessionLocal()
+    state: dict[str, object] = {}
     try:
         job = db.get(Job, job_id)
         if not job:
@@ -250,6 +406,7 @@ def process_job(job_id: int) -> None:
             # Direct invocations (tests, manual recovery, CLI) have no claimant
             # yet. Take ownership explicitly instead of trusting a bare job id.
             lease_token = uuid.uuid4().hex
+            job.status = JobStatus.running
             job.lease_token = lease_token
             job.heartbeat_at = _now()
             db.commit()
@@ -266,23 +423,32 @@ def process_job(job_id: int) -> None:
         entitlement = billing_state.entitlements(org.id, db)
         plan_features = dict(entitlement["features"])
         plan_features["code"] = entitlement["plan_code"]
+        plan_features["org_id"] = org.id
+        plan_features["job_id"] = job.id
         is_pro = plan_features.get("scoring") == "full" or plan_features.get("code") in {
             "pro", "growth", "scale", "enterprise",
         }
 
         target = int((job.result_summary or {}).get("target_count", 10) or 10)
-        # Legacy admin_test summaries must never bypass billing or entitlements.
-        try:
-            quota.reserve_credits(org.id, target, f"job {job.id}", db, job_id=job.id)
-        except ValueError as exc:
-            _fail_job(db, job, str(exc))
+        # Cheap feasibility gate only; authoritative reservation happens after
+        # dedupe and suppression so duplicates are never charged.
+        if not quota.has_credits(org.id, 1, db):
+            _fail_job(db, job, "Insufficient credits")
             return
+
+        job.started_at = _now()
+        job.finished_at = None
+        job.duration_ms = None
+        db.commit()
 
         try:
             _touch_lease(db, job, lease_token)
             provider_map = resolve_provider_map(db)
             delivered, summary = asyncio.run(
-                _execute_job(org.id, search, plan_features, target, provider_map, None, db)
+                _run_pipeline(
+                    org.id, search, plan_features, target, provider_map, None, db,
+                    job_id=job.id, state=state,
+                )
             )
             _touch_lease(db, job, lease_token)
         except Exception as exc:
@@ -291,14 +457,18 @@ def process_job(job_id: int) -> None:
             job = db.get(Job, job_id)
             if not job or not _job_owned(db, job, lease_token):
                 return
+            reserved = int(state.get("reserved") or 0)
             if int(job.attempts or 0) >= 3:
                 _fail_job(db, job, str(exc)[:2000])
-                quota.refund_credits(org.id, target, f"job {job.id} failed", db, job_id=job.id)
+                quota.refund_credits(org.id, reserved, f"job {job.id} failed", db, job_id=job.id)
             else:
                 job.status = JobStatus.queued
                 job.locked_at = None
                 job.lease_token = None
                 job.heartbeat_at = None
+                job.started_at = None
+                job.finished_at = None
+                job.duration_ms = None
                 job.run_after = _now() + timedelta(minutes=2 ** int(job.attempts or 1))
                 db.commit()
             return
@@ -307,7 +477,10 @@ def process_job(job_id: int) -> None:
             db.rollback()
             return
 
+        reserved = int(state.get("reserved") or summary.get("reserved") or 0)
         saved = 0
+        provenance_count = 0
+        verification_count = 0
         try:
             for lead in delivered:
                 predicates = _lead_exists_filters(org.id, lead)
@@ -315,38 +488,54 @@ def process_job(job_id: int) -> None:
                     exists = db.query(Lead).filter(predicates).first()
                     if exists:
                         continue
-                db.add(
-                    Lead(
-                        org_id=org.id,
-                        search_id=search.id if search else None,
-                        name=lead.get("name"),
-                        title=lead.get("title"),
-                        company=lead.get("company"),
-                        domain=lead.get("domain"),
-                        email=lead.get("email"),
-                        email_status=lead.get("email_status"),
-                        phone=lead.get("phone"),
-                        linkedin_url=lead.get("linkedin_url"),
-                        location=lead.get("location"),
-                        source=lead.get("source"),
-                        score=lead.get("score"),
-                        tier=lead.get("tier"),
-                        pain_point=lead.get("pain_point"),
-                        reason=lead.get("reason"),
-                        opener=lead.get("opener") if is_pro else None,
-                        status="new",
-                        raw=lead.get("raw"),
-                    )
+                row = Lead(
+                    org_id=org.id,
+                    search_id=search.id if search else None,
+                    name=lead.get("name"),
+                    title=lead.get("title"),
+                    company=lead.get("company"),
+                    domain=lead.get("domain"),
+                    email=lead.get("email"),
+                    email_status=lead.get("email_status"),
+                    phone=lead.get("phone"),
+                    linkedin_url=lead.get("linkedin_url"),
+                    location=lead.get("location"),
+                    source=lead.get("source"),
+                    score=lead.get("score"),
+                    tier=lead.get("tier"),
+                    pain_point=lead.get("pain_point"),
+                    reason=lead.get("reason"),
+                    opener=lead.get("opener") if is_pro else None,
+                    status="new",
+                    identity_key=lead.get("identity_key") or identity.identity_value(lead),
+                    raw=lead.get("raw"),
                 )
+                db.add(row)
                 db.flush()
+
+                db.add(_provenance_for(lead, row.id, org.id, job.id, summary))
+                provenance_count += 1
+                checks = lead.get("_lf_verifications") or verification.verify_lead(lead)
+                for check in checks:
+                    db.add(LeadVerification(
+                        lead_id=row.id,
+                        kind=check["kind"],
+                        status=check["status"],
+                        provider=check.get("provider", "local-syntax"),
+                        confidence=float(check.get("confidence") or 0.0),
+                        raw=check.get("raw"),
+                    ))
+                    verification_count += 1
                 saved += 1
+            if saved != provenance_count:
+                raise RuntimeError("provenance completeness check failed")
         except Exception as exc:
             log.exception("job %s lead persistence failed", job.id)
             db.rollback()
             job = db.get(Job, job_id)
             if job and _job_owned(db, job, lease_token):
                 _fail_job(db, job, str(exc)[:2000])
-                quota.refund_credits(org.id, target, f"job {job.id} persistence failed", db, job_id=job.id)
+                quota.refund_credits(org.id, reserved, f"job {job.id} persistence failed", db, job_id=job.id)
             return
 
         job = db.get(Job, job_id)
@@ -354,8 +543,8 @@ def process_job(job_id: int) -> None:
             db.rollback()
             return
 
-        used = target
-        unused = max(0, used - saved)
+        used = min(reserved, saved)
+        unused = max(0, reserved - used)
         if unused:
             quota.refund_credits(org.id, unused, f"job {job.id} unused", db, job_id=job.id)
 
@@ -363,7 +552,9 @@ def process_job(job_id: int) -> None:
         job.lease_token = None
         job.heartbeat_at = None
         summary["delivered"] = saved
-        summary["credits_used"] = used - unused
+        summary["credits_used"] = used
+        summary["provenance_count"] = provenance_count
+        summary["verification_count"] = verification_count
         _done_job(db, job, summary)
         log.info("job %s done: %s", job.id, summary)
     finally:

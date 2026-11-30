@@ -30,6 +30,7 @@ from app.models import (
     User,
 )
 from app.responses import safe_referer_target
+from app.services import identity
 from app.services.provider_tests import validate_external_url
 from app.services.wallet import (
     get_credits,
@@ -219,9 +220,11 @@ def test_team_remove_does_not_disable_global_account(db):
     assert db.get(Membership, membership_id) is None
 
 
-def test_dedupe_filters_skip_missing_identity(db):
+def test_dedupe_filters_use_synthetic_identity(db):
     org = _org(db)
-    assert _lead_exists_filters(org.id, {"name": "No identity"}) is None
+    keyless = {"name": "No identity", "company": "Acme"}
+    assert identity.identity_value(keyless).startswith("synthetic|")
+    assert _lead_exists_filters(org.id, keyless) is not None
     assert _lead_exists_filters(org.id, {"email": "", "linkedin_url": None}) is None
     assert _lead_exists_filters(org.id, {"email": " A@X.com "}) is not None
 

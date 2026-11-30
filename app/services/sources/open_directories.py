@@ -35,17 +35,20 @@ class OverpassDirectorySource(Source):
     def __init__(self, base_url: str):
         self.base_url = base_url.rstrip("/")
 
-    async def search(self, filters: dict, limit: int) -> list[RawLead]:
+    async def search(self, filters: dict, limit: int, client=None) -> list[RawLead]:
         term = _safe_term(_terms(filters))
         if not term:
             return []
         cap = min(max(int(limit), 1), 20)
         query = f'[out:json][timeout:15];nwr["name"~"{term}",i];out {cap};'
+        url = f"{self.base_url}/interpreter"
+        headers = {"User-Agent": "LeadForge/1.0 (overpass-directory)"}
         try:
-            async with httpx.AsyncClient(
-                timeout=20, headers={"User-Agent": "LeadForge/1.0 (overpass-directory)"}
-            ) as client:
-                resp = await client.get(f"{self.base_url}/interpreter", params={"data": query})
+            if client is not None:
+                resp = await client.get(url, params={"data": query}, headers=headers, timeout=20)
+            else:
+                async with httpx.AsyncClient(timeout=20, headers=headers) as local:
+                    resp = await local.get(url, params={"data": query})
             resp.raise_for_status()
             rows = (resp.json() or {}).get("elements", [])
         except Exception as exc:  # noqa: BLE001
@@ -85,22 +88,20 @@ class GLEIFDirectorySource(Source):
     def __init__(self, base_url: str):
         self.base_url = base_url.rstrip("/")
 
-    async def search(self, filters: dict, limit: int) -> list[RawLead]:
+    async def search(self, filters: dict, limit: int, client=None) -> list[RawLead]:
         term = _safe_term(_terms(filters))
         if not term:
             return []
         cap = min(max(int(limit), 1), 20)
+        url = f"{self.base_url}/lei-records"
+        params = {"filter[entity.legalName]": term, "page[size]": cap}
+        headers = {"User-Agent": "LeadForge/1.0 (gleif-directory)"}
         try:
-            async with httpx.AsyncClient(
-                timeout=20, headers={"User-Agent": "LeadForge/1.0 (gleif-directory)"}
-            ) as client:
-                resp = await client.get(
-                    f"{self.base_url}/lei-records",
-                    params={
-                        "filter[entity.legalName]": term,
-                        "page[size]": cap,
-                    },
-                )
+            if client is not None:
+                resp = await client.get(url, params=params, headers=headers, timeout=20)
+            else:
+                async with httpx.AsyncClient(timeout=20, headers=headers) as local:
+                    resp = await local.get(url, params=params)
             resp.raise_for_status()
             rows = (resp.json() or {}).get("data", [])
         except Exception as exc:  # noqa: BLE001

@@ -19,7 +19,7 @@ class CustomRESTSource(Source):
         self.name = snapshot.key
         self.snapshot = snapshot
 
-    async def search(self, filters: dict[str, Any], limit: int) -> list[RawLead]:
+    async def search(self, filters: dict[str, Any], limit: int, client=None) -> list[RawLead]:
         ok, clean_url = validate_external_url(self.snapshot.base_url, allow_http=False)
         if not ok or not clean_url:
             log.warning("Skipping custom source %s: unsafe URL", self.name)
@@ -41,11 +41,15 @@ class CustomRESTSource(Source):
                 headers[auth_header] = self.snapshot.api_key
 
         try:
-            async with httpx.AsyncClient(timeout=15) as client:
-                resp = await client.get(clean_url, params={query_param: query, "limit": limit}, headers=headers)
-                if resp.status_code != 200:
-                    return []
-                payload = resp.json()
+            params = {query_param: query, "limit": limit}
+            if client is not None:
+                resp = await client.get(clean_url, params=params, headers=headers, timeout=15)
+            else:
+                async with httpx.AsyncClient(timeout=15) as local:
+                    resp = await local.get(clean_url, params=params, headers=headers)
+            if resp.status_code != 200:
+                return []
+            payload = resp.json()
         except Exception as exc:  # noqa: BLE001
             log.warning("Custom source %s request failed: %s", self.name, exc)
             return []

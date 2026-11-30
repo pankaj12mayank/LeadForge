@@ -39,6 +39,13 @@ class Settings(BaseSettings):
     LLM_TIMEOUT: int = 60
     LLM_MAX_RETRIES: int = 3
 
+    # Pipeline performance (Phase 2)
+    SOURCE_CONCURRENCY: int = 6
+    ENRICH_CONCURRENCY: int = 8
+    LLM_CONCURRENCY: int = 4
+    DOMAIN_CACHE_TTL_SECONDS: int = 900
+    HTTP_TIMEOUT: float = 20.0
+
     # Sources
     APOLLO_API_KEY: str | None = None
     APOLLO_BASE_URL: str = "https://api.apollo.io"

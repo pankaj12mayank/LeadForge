@@ -126,7 +126,11 @@ async def lifespan(app: FastAPI):
     # Tests and dedicated-worker deployments must not run an embedded worker
     # inside the web process: leaked threads hold DB locks and cause deadlocks.
     if os.getenv("LF_DISABLE_EMBEDDED_WORKER", "").strip().lower() in {"1", "true", "yes"}:
-        yield
+        try:
+            yield
+        finally:
+            from app.services.http import close_http_client
+            await close_http_client()
         return
 
     from app.worker import run_forever
@@ -145,6 +149,8 @@ async def lifespan(app: FastAPI):
         _worker_stop.set()
         if _worker_thread.is_alive():
             _worker_thread.join(timeout=3)
+        from app.services.http import close_http_client
+        await close_http_client()
 
 
 def create_app() -> FastAPI:

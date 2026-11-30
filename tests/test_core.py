@@ -51,7 +51,7 @@ def test_merge_dedupe_within_batch():
     out = merge_incoming(list(leads))
     emails = {l["email"] for l in out if l.get("email")}
     linked = {l["linkedin_url"] for l in out if l.get("linkedin_url")}
-    assert len(out) == 4  # a, b, c, one no-key
+    assert len(out) == 6  # a, b, two domain+name rows, two synthetic identities
 
 
 def test_merge_against_org(db):

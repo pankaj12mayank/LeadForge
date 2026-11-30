@@ -19,16 +19,18 @@ class ApolloSource(Source):
         self.base_url = base_url.rstrip("/")
 
     @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=0.5, min=1, max=8))
-    async def search(self, filters: dict, limit: int) -> list[RawLead]:
+    async def search(self, filters: dict, limit: int, client=None) -> list[RawLead]:
         if not self.api_key:
             return []
+        url = f"{self.base_url}/mixed_search/search"
+        headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+        payload = {"q_keywords": filters.get("keywords", ""), "page": 1, "per_page": min(limit, 100)}
         try:
-            async with httpx.AsyncClient(timeout=20) as client:
-                resp = await client.post(
-                    f"{self.base_url}/mixed_search/search",
-                    headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
-                    json={"q_keywords": filters.get("keywords", ""), "page": 1, "per_page": min(limit, 100)},
-                )
+            if client is not None:
+                resp = await client.post(url, headers=headers, json=payload, timeout=20)
+            else:
+                async with httpx.AsyncClient(timeout=20) as local:
+                    resp = await local.post(url, headers=headers, json=payload)
             resp.raise_for_status()
             data = resp.json() or {}
         except Exception as exc:  # noqa: BLE001

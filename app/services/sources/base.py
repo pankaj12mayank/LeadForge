@@ -15,5 +15,5 @@ class Source(ABC):
     pro_only: bool = False
 
     @abstractmethod
-    async def search(self, filters: dict, limit: int) -> list[RawLead]:
+    async def search(self, filters: dict, limit: int, client=None) -> list[RawLead]:
         ...

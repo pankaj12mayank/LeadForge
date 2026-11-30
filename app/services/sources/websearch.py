@@ -19,22 +19,23 @@ class WebSearchSource(Source):
         self.serper_key = serper_key
 
     @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=0.5, min=1, max=8))
-    async def search(self, filters: dict, limit: int) -> list[RawLead]:
+    async def search(self, filters: dict, limit: int, client=None) -> list[RawLead]:
         query = " ".join(filters.get("keywords", [])) + " " + " ".join(filters.get("locations", []))
         query = query.strip()
         if not query or (not self.tavily_key and not self.serper_key):
             return []
         if self.tavily_key:
-            return await self._tavily(query, limit)
-        return await self._serper(query, limit)
+            return await self._tavily(query, limit, client)
+        return await self._serper(query, limit, client)
 
-    async def _tavily(self, query: str, limit: int) -> list[RawLead]:
+    async def _tavily(self, query: str, limit: int, client=None) -> list[RawLead]:
         try:
-            async with httpx.AsyncClient(timeout=20) as client:
-                resp = await client.post(
-                    "https://api.tavily.com/search",
-                    json={"api_key": self.tavily_key, "query": query, "max_results": limit},
-                )
+            payload = {"api_key": self.tavily_key, "query": query, "max_results": limit}
+            if client is not None:
+                resp = await client.post("https://api.tavily.com/search", json=payload, timeout=20)
+            else:
+                async with httpx.AsyncClient(timeout=20) as local:
+                    resp = await local.post("https://api.tavily.com/search", json=payload)
             resp.raise_for_status()
             data = resp.json() or {}
         except Exception as exc:  # noqa: BLE001
@@ -56,14 +57,19 @@ class WebSearchSource(Source):
             )
         return leads[:limit]
 
-    async def _serper(self, query: str, limit: int) -> list[RawLead]:
+    async def _serper(self, query: str, limit: int, client=None) -> list[RawLead]:
         try:
-            async with httpx.AsyncClient(timeout=20) as client:
+            headers = {"X-API-KEY": self.serper_key, "Content-Type": "application/json"}
+            payload = {"q": query, "num": limit}
+            if client is not None:
                 resp = await client.post(
-                    "https://google.serper.dev/search",
-                    headers={"X-API-KEY": self.serper_key, "Content-Type": "application/json"},
-                    json={"q": query, "num": limit},
+                    "https://google.serper.dev/search", headers=headers, json=payload, timeout=20
                 )
+            else:
+                async with httpx.AsyncClient(timeout=20) as local:
+                    resp = await local.post(
+                        "https://google.serper.dev/search", headers=headers, json=payload
+                    )
             resp.raise_for_status()
             data = resp.json() or {}
         except Exception as exc:  # noqa: BLE001

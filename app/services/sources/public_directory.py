@@ -18,18 +18,21 @@ class PublicDirectorySource(Source):
     def __init__(self, base_url: str):
         self.base_url = base_url.rstrip("/")
 
-    async def search(self, filters: dict, limit: int) -> list[RawLead]:
+    async def search(self, filters: dict, limit: int, client=None) -> list[RawLead]:
         keywords = filters.get("keywords") or []
         locations = filters.get("locations") or []
         query = (" ".join(keywords) + " " + " ".join(locations)).strip()
         if not query:
             return []
+        url = f"{self.base_url}/search"
+        params = {"q": query, "format": "jsonv2", "limit": min(max(int(limit), 1), 20)}
+        headers = {"User-Agent": "LeadForge/1.0 (public-directory)"}
         try:
-            async with httpx.AsyncClient(timeout=15, headers={"User-Agent": "LeadForge/1.0 (public-directory)"}) as client:
-                resp = await client.get(
-                    f"{self.base_url}/search",
-                    params={"q": query, "format": "jsonv2", "limit": min(max(int(limit), 1), 20)},
-                )
+            if client is not None:
+                resp = await client.get(url, params=params, headers=headers, timeout=15)
+            else:
+                async with httpx.AsyncClient(timeout=15, headers=headers) as local:
+                    resp = await local.get(url, params=params)
             resp.raise_for_status()
             rows = resp.json() or []
         except Exception as exc:  # noqa: BLE001
@@ -62,7 +65,7 @@ class WikidataDirectorySource(Source):
     def __init__(self, base_url: str):
         self.base_url = base_url.rstrip("/")
 
-    async def search(self, filters: dict, limit: int) -> list[RawLead]:
+    async def search(self, filters: dict, limit: int, client=None) -> list[RawLead]:
         keywords = filters.get("keywords") or []
         locations = filters.get("locations") or []
         term = (" ".join(keywords) + " " + " ".join(locations)).strip()
@@ -77,12 +80,15 @@ class WikidataDirectorySource(Source):
   OPTIONAL {{ ?item wdt:P856 ?website }}
   SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en". }}
 }} LIMIT {cap}'''
+        url = f"{self.base_url}/sparql"
+        params = {"query": query, "format": "json"}
+        headers = {"User-Agent": "LeadForge/1.0 (wikidata-directory)"}
         try:
-            async with httpx.AsyncClient(timeout=20, headers={"User-Agent": "LeadForge/1.0 (wikidata-directory)"}) as client:
-                resp = await client.get(
-                    f"{self.base_url}/sparql",
-                    params={"query": query, "format": "json"},
-                )
+            if client is not None:
+                resp = await client.get(url, params=params, headers=headers, timeout=20)
+            else:
+                async with httpx.AsyncClient(timeout=20, headers=headers) as local:
+                    resp = await local.get(url, params=params)
             resp.raise_for_status()
             rows = (resp.json() or {}).get("results", {}).get("bindings", [])
         except Exception as exc:  # noqa: BLE001

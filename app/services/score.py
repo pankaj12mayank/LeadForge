@@ -5,6 +5,8 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from app.config import settings
+from app.services import cost
+from app.services.http import gather_limited
 from app.services.llm import call_json_with_failover
 from app.services.provider_vault import ai_provider_candidates
 
@@ -55,9 +57,10 @@ async def score_leads(
     is_pro: bool,
     llm_provider=None,
     db=None,
+    org_id: int | None = None,
+    job_id: int | None = None,
+    concurrency: int | None = None,
 ) -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = []
-
     # Scoring and planning share the same rotated, failing-over AI pool.
     if db is not None:
         candidates: list[object] = list(ai_provider_candidates(db))
@@ -72,18 +75,15 @@ async def score_leads(
         for item in candidates
     )
     if not has_ai:
-        for lead in leads:
-            merged = dict(lead)
-            merged.update(_rule_score(lead, is_pro))
-            out.append(merged)
-        return out
+        return [dict(lead, **_rule_score(lead, is_pro)) for lead in leads]
 
     system = (
         "Score a sales lead 0-100. Return JSON: {score:int 0-100, tier:'hot'|'warm'|'cold', "
         "pain_point:string|null, reason:string, opener:string|null}. "
         "Higher for decision-makers with email/LinkedIn. Output ONLY JSON."
     )
-    for lead in leads:
+
+    async def score_one(lead: dict[str, Any]) -> dict[str, Any]:
         merged = dict(lead)
         try:
             user = f"Lead: {lead}"
@@ -92,8 +92,21 @@ async def score_leads(
             if not is_pro:
                 obj.opener = None
             merged.update(obj.model_dump())
+            if db is not None:
+                cost.record_cost(
+                    db,
+                    provider=result.provider or "ai",
+                    operation="score_leads",
+                    cost_usd=result.cost_usd,
+                    org_id=org_id,
+                    job_id=job_id,
+                    units=max(1, int(result.tokens or 1)),
+                    success=result.obj is not None,
+                )
         except Exception as exc:  # noqa: BLE001
             merged.update(_rule_score(lead, is_pro))
             merged["reason"] = f"llm fallback: {exc}"
-        out.append(merged)
-    return out
+        return merged
+
+    limit = concurrency if concurrency is not None else settings.LLM_CONCURRENCY
+    return await gather_limited(leads, score_one, limit=limit, return_exceptions=False)
