@@ -10,7 +10,7 @@ from app.db import get_db
 from app.models import Lead, Membership, Plan, Search, Subscription
 from app.pagination import paginate, page_url as build_page_url
 from app.responses import redirect_with_toast, safe_referer_target
-from app.services.exporter import export_csv, export_xlsx
+from app.services.exporter import iter_csv, iter_xlsx
 from app.services.quota import get_credits
 from app.services.search_utils import apply_lead_filters, lead_export_rows
 
@@ -166,15 +166,15 @@ def export_leads(
     ).all()
     rows = lead_export_rows(leads)
     if fmt == "csv":
-        data = export_csv(rows)
+        chunks = iter_csv(rows)
         media = "text/csv"
         name = "leads.csv"
     else:
-        data = export_xlsx(rows)
+        chunks = iter_xlsx(rows)
         media = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         name = "leads.xlsx"
     return StreamingResponse(
-        iter([data]),
+        chunks,
         media_type=media,
         headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )

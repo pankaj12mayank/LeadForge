@@ -20,6 +20,7 @@ from app.models import (
 )
 from app.services import (
     billing_state, cost, enrich, identity, merge, planner, quota, score, sources, suppression, verification,
+    webhooks,
 )
 from app.services.domain_cache import DomainCache
 from app.services.http import close_http_client, gather_limited, get_http_client
@@ -556,6 +557,24 @@ def process_job(job_id: int) -> None:
         summary["provenance_count"] = provenance_count
         summary["verification_count"] = verification_count
         _done_job(db, job, summary)
+        try:
+            webhooks.enqueue_event(
+                db,
+                org.id,
+                "job.completed",
+                {
+                    "job_id": job.id,
+                    "search_id": job.search_id,
+                    "org_id": org.id,
+                    "delivered": saved,
+                    "credits_used": used,
+                    "duration_ms": summary.get("duration_ms"),
+                },
+            )
+            db.commit()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("webhook enqueue failed for job %s: %s", job.id, exc)
+            db.rollback()
         log.info("job %s done: %s", job.id, summary)
     finally:
         db.close()
@@ -604,6 +623,10 @@ def poll_once() -> None:
         enqueue_saved_searches(db)
         if job:
             process_job(job.id)
+        try:
+            asyncio.run(webhooks.deliver_pending(db))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("webhook delivery failed: %s", exc)
     except Exception as exc:  # noqa: BLE001
         log.exception("worker loop error: %s", exc)
     finally:

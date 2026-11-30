@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -182,7 +183,10 @@ def create_app() -> FastAPI:
     app.mount("/static", StaticFiles(directory=str(_APP_DIR / "static")), name="static")
 
     from app.auth.router import router as auth_router
-    from app.routers import landing, dashboard, searches, leads, billing, admin, api, team, cms as cms_router
+    from app.routers import (
+        landing, dashboard, searches, leads, billing, admin, api, team, cms as cms_router,
+        integrations,
+    )
 
     app.include_router(auth_router)
     app.include_router(landing.router)
@@ -194,6 +198,7 @@ def create_app() -> FastAPI:
     app.include_router(team.router)
     app.include_router(admin.router)
     app.include_router(api.router)
+    app.include_router(integrations.router)
 
     @app.exception_handler(StarletteHTTPException)
     async def http_exc(request: Request, exc: StarletteHTTPException):
@@ -218,6 +223,8 @@ def create_app() -> FastAPI:
         message = "; ".join(
             str(e.get("msg", "Invalid value")) for e in errors[:3]
         ) or "Invalid value"
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"detail": message}, status_code=422)
         if request.headers.get("hx-request"):
             return hx_toast(message, "bad", "Check your input", status_code=422)
         return redirect_with_toast(_safe_redirect_target(request), message, "bad", "Check your input")
@@ -226,9 +233,36 @@ def create_app() -> FastAPI:
     async def global_exc(request: Request, exc: Exception):
         logging.exception("unhandled error: %s", exc)
         message = "Something went wrong. Please try again."
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"detail": message}, status_code=500)
         if request.headers.get("hx-request"):
             return hx_toast(message, "bad", "Server error", status_code=500)
         return redirect_with_toast(_safe_redirect_target(request), message, "bad", "Server error")
+
+    def custom_openapi():
+        if app.openapi_schema:
+            return app.openapi_schema
+        schema = get_openapi(
+            title=app.title,
+            version="1.0.0",
+            description="LeadForge public API. Authenticate with the X-API-Key header.",
+            routes=app.routes,
+        )
+        schema.setdefault("components", {}).setdefault("securitySchemes", {})["ApiKeyAuth"] = {
+            "type": "apiKey",
+            "in": "header",
+            "name": "X-API-Key",
+        }
+        for path, operations in schema.get("paths", {}).items():
+            if not path.startswith("/api/v1/"):
+                continue
+            for operation in operations.values():
+                if isinstance(operation, dict):
+                    operation["security"] = [{"ApiKeyAuth": []}]
+        app.openapi_schema = schema
+        return schema
+
+    app.openapi = custom_openapi
 
     return app
 

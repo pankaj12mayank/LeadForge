@@ -19,7 +19,7 @@ from app.models import (
 )
 from app.pagination import normalize_page, paginate, page_url as build_page_url
 from app.services.cms import field_specs, get_cms, nested_update, parse_field, save_group
-from app.services.exporter import export_csv, export_xlsx
+from app.services.exporter import iter_csv, iter_xlsx
 from app.services.markdown import render_markdown
 from app.services.crypto import encrypt_secret
 from app.services.notifications import (
@@ -843,15 +843,15 @@ def admin_export_leads(
     ).all()
     rows = lead_export_rows(leads)
     if fmt == "xlsx":
-        data = export_xlsx(rows)
+        chunks = iter_xlsx(rows)
         media = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         name = "platform-leads.xlsx"
     else:
-        data = export_csv(rows)
+        chunks = iter_csv(rows)
         media = "text/csv"
         name = "platform-leads.csv"
     return StreamingResponse(
-        iter([data]),
+        chunks,
         media_type=media,
         headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )
