@@ -40,6 +40,9 @@ PLANS = [
             "saved_searches": False,
             "api_access": False,
             "opener": False,
+            "signal_addon": False,
+            "agency": False,
+            "byo_keys": False,
         },
     },
     {
@@ -56,6 +59,9 @@ PLANS = [
             "saved_searches": True,
             "api_access": True,
             "opener": True,
+            "signal_addon": True,
+            "agency": False,
+            "byo_keys": False,
         },
     },
     {
@@ -72,6 +78,9 @@ PLANS = [
             "saved_searches": True,
             "api_access": True,
             "opener": True,
+            "signal_addon": True,
+            "agency": False,
+            "byo_keys": False,
         },
     },
     {
@@ -88,6 +97,9 @@ PLANS = [
             "saved_searches": True,
             "api_access": True,
             "opener": True,
+            "signal_addon": True,
+            "agency": True,
+            "byo_keys": True,
         },
     },
 ]

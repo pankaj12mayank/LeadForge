@@ -108,7 +108,7 @@ LLM_PROVIDER=openai|ollama|none
 OPENAI_API_KEY=...
 ```
 
-`KEY_MODE=platform` uses platform keys; `byo` tenants can supply their own keys. Source commercial-use/PII/region policy remains in the source registry.
+`KEY_MODE=platform` uses platform keys. `KEY_MODE=byo` allows tenants on plans with `byo_keys=true` to store encrypted tenant keys via `/team/secrets`; values are Fernet-encrypted and never rendered. Source commercial-use/PII/region policy remains in the source registry.
 
 ## 6. Compliance (Phase 4 configuration)
 

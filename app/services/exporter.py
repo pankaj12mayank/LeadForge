@@ -16,6 +16,10 @@ EXPORT_COLUMNS = [
     "name", "title", "company", "domain", "email", "email_status", "phone",
     "linkedin_url", "location", "source", "score", "tier", "pain_point",
     "reason", "opener", "status", "created_at",
+    # Phase 6 provenance / signal columns. Added at the end so existing column
+    # positions remain stable for current importers.
+    "source_key", "source_type", "source_url", "query_hash", "captured_at",
+    "verified_fields", "signal_label", "signal_age_days",
 ]
 
 
@@ -34,7 +38,12 @@ _sanitize = sanitize_value
 
 
 def _export_row(lead: dict[str, Any]) -> dict[str, Any]:
-    return {col: sanitize_value(lead.get(col)) for col in EXPORT_COLUMNS}
+    # Preserve extra keys (signal add-on is plan-gated) while keeping a stable base.
+    columns = list(EXPORT_COLUMNS)
+    for key in lead:
+        if key not in columns:
+            columns.append(key)
+    return {col: sanitize_value(lead.get(col)) for col in columns}
 
 
 def export_csv(leads: list[dict[str, Any]]) -> bytes:
@@ -44,14 +53,29 @@ def export_csv(leads: list[dict[str, Any]]) -> bytes:
 
 def iter_csv(leads: Iterable[dict[str, Any]]) -> Iterator[bytes]:
     """Yield CSV in small chunks so large exports do not build a single buffer."""
+    iterator = iter(leads)
+    try:
+        first = next(iterator)
+    except StopIteration:
+        yield (",".join(EXPORT_COLUMNS) + "\r\n").encode("utf-8")
+        return
+
+    fieldnames = list(_export_row(first).keys())
     buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=EXPORT_COLUMNS, extrasaction="ignore")
+    writer = csv.DictWriter(buf, fieldnames=fieldnames, extrasaction="ignore")
     writer.writeheader()
+    writer.writerow(_export_row(first))
     yield buf.getvalue().encode("utf-8")
     buf.seek(0)
     buf.truncate(0)
-    for lead in leads:
-        writer.writerow(_export_row(lead))
+    for lead in iterator:
+        row = _export_row(lead)
+        for key in row:
+            if key not in fieldnames:
+                # Late keys are rare; keep the stream correct by widening in-place.
+                fieldnames.append(key)
+                writer = csv.DictWriter(buf, fieldnames=fieldnames, extrasaction="ignore")
+        writer.writerow(row)
         chunk = buf.getvalue().encode("utf-8")
         buf.seek(0)
         buf.truncate(0)
@@ -65,11 +89,17 @@ def export_xlsx(leads: list[dict[str, Any]]) -> bytes:
 
 def iter_xlsx(leads: Iterable[dict[str, Any]]) -> Iterator[bytes]:
     """Build a write-only workbook, then stream the archive in bounded chunks."""
+    rows = list(leads)
+    fieldnames = list(EXPORT_COLUMNS)
+    for row in rows:
+        for key in row:
+            if key not in fieldnames:
+                fieldnames.append(key)
     wb = Workbook(write_only=True)
     ws = wb.create_sheet("Leads")
-    ws.append(EXPORT_COLUMNS)
-    for lead in leads:
-        ws.append([sanitize_value(lead.get(col)) for col in EXPORT_COLUMNS])
+    ws.append(fieldnames)
+    for lead in rows:
+        ws.append([sanitize_value(lead.get(col)) for col in fieldnames])
     buf = io.BytesIO()
     wb.save(buf)
     data = buf.getvalue()

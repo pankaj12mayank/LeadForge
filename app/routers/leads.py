@@ -18,6 +18,17 @@ from app.services import suppression
 router = APIRouter()
 
 
+def _plan_features(db: Session, org_id: int) -> dict:
+    sub = (
+        db.query(Subscription)
+        .filter(Subscription.org_id == org_id)
+        .order_by(Subscription.created_at.desc())
+        .first()
+    )
+    plan = db.get(Plan, sub.plan_id) if sub else None
+    return dict(plan.features or {}) if plan else {}
+
+
 def _render(request: Request, template: str, status_code: int = 200, user=None, **ctx) -> HTMLResponse:
     from app.main import templates
 
@@ -165,7 +176,16 @@ def export_leads(
         source=source,
         sort="date",
     ).all()
-    rows, suppressed_count = suppression.filter_leads(db, org_id, lead_export_rows(leads))
+    features = _plan_features(db, org_id)
+    rows, suppressed_count = suppression.filter_leads(
+        db,
+        org_id,
+        lead_export_rows(
+            leads,
+            db=db,
+            signal_addon=bool(features.get("signal_addon")),
+        ),
+    )
     if fmt == "csv":
         chunks = iter_csv(rows)
         media = "text/csv"

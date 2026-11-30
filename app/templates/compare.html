@@ -1,0 +1,42 @@
+{% extends "layouts/public.html" %}
+{% block title %}Compare — LeadForge{% endblock %}
+
+{% block content %}
+<nav style="border-bottom:1px solid var(--line);background:var(--surf);width:100%;box-sizing:border-box;">
+  <div style="max-width:none;width:100%;padding:16px clamp(16px,4vw,48px);display:flex;align-items:center;justify-content:space-between;gap:16px;box-sizing:border-box;">
+    <a href="/" style="font-weight:700;font-size:20px;color:var(--fg);text-decoration:none;">LeadForge</a>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;">
+      <a href="/proof" class="lf-link" style="color:var(--mut);font-size:13px;">Proof</a>
+      <a href="/pricing" class="lf-link" style="color:var(--mut);font-size:13px;">Pricing</a>
+      <a href="/auth/signup" class="lf-btn lf-primary-btn" style="min-height:44px;">Start free trial</a>
+    </div>
+  </div>
+</nav>
+<main style="flex:1 0 auto;width:100%;box-sizing:border-box;padding:clamp(32px,6vw,72px) clamp(16px,4vw,48px);">
+  <div style="width:100%;max-width:1000px;margin:0 auto;">
+    <div class="lf-section-label">CAPABILITY COMPARISON</div>
+    <h1 style="font-size:clamp(28px,4vw,42px);color:var(--fg);margin:10px 0 8px;">{{ comparison.title or 'Traditional tools vs LeadForge' }}</h1>
+    <p style="color:var(--mut);font-size:15px;line-height:1.7;">{{ comparison.subtitle or '' }}</p>
+
+    <div class="lf-card lf-card-static" style="margin-top:28px;padding:8px 24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);">
+      <table style="width:100%;border-collapse:collapse;font-size:14px;">
+        <thead><tr style="text-align:left;color:var(--mut);"><th style="padding:14px 8px;">Traditional approach</th><th style="padding:14px 8px;">LeadForge</th></tr></thead>
+        <tbody>
+        {% for row in comparison.rows or [] %}
+          <tr style="border-top:1px solid var(--line);color:var(--fg);">
+            <td style="padding:14px 8px;color:var(--mut);">{{ row.legacy }}</td>
+            <td style="padding:14px 8px;">{{ row.leadforge }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <p style="margin-top:22px;font-size:13px;color:var(--mut);line-height:1.8;">
+      Live proof for this deployment: <a href="/proof" class="lf-link" style="color:var(--acc);">{{ counters.leads }} leads</a>,
+      {{ counters.provenance_pct }}% with provenance, {{ counters.verification_pct }}% with verified fields.
+      This is a capability comparison, not a customer testimonial.
+    </p>
+  </div>
+</main>
+{% endblock %}

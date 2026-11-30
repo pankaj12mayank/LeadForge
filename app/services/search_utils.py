@@ -8,6 +8,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models import Job, Lead, ProviderConfig, Search, User
+from app.services import signals
 from app.services.provider_vault import is_lead_provider, provider_view
 
 
@@ -104,10 +105,17 @@ def apply_lead_filters(
     return query.order_by(Lead.score.desc().nullslast(), Lead.created_at.desc())
 
 
-def lead_export_rows(leads: list[Lead]) -> list[dict[str, Any]]:
-    """Serialize Lead rows into clean export dictionaries."""
-    return [
-        {
+def lead_export_rows(
+    leads: list[Lead],
+    db: Session | None = None,
+    signal_addon: bool = False,
+) -> list[dict[str, Any]]:
+    """Serialize Lead rows with provenance, optionally with signal add-on fields."""
+    meta = signals.lead_signal_map(db, leads) if db is not None else {}
+    rows: list[dict[str, Any]] = []
+    for l in leads:
+        facts = meta.get(l.id, {})
+        row: dict[str, Any] = {
             "name": l.name,
             "title": l.title,
             "company": l.company,
@@ -125,9 +133,20 @@ def lead_export_rows(leads: list[Lead]) -> list[dict[str, Any]]:
             "opener": l.opener,
             "status": l.status,
             "created_at": str(l.created_at),
+            "source_key": facts.get("source_key"),
+            "source_type": facts.get("source_type"),
+            "source_url": facts.get("source_url"),
+            "query_hash": facts.get("query_hash"),
+            "captured_at": facts.get("captured_at", ""),
         }
-        for l in leads
-    ]
+        if signal_addon:
+            row.update({
+                "verified_fields": facts.get("verified_fields", 0),
+                "signal_label": facts.get("signal_label", "unverified"),
+                "signal_age_days": facts.get("signal_age_days"),
+            })
+        rows.append(row)
+    return rows
 
 
 def job_status_context(db: Session, job: Job) -> dict[str, Any]:

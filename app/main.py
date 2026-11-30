@@ -294,7 +294,7 @@ def create_app() -> FastAPI:
     from app.auth.router import router as auth_router
     from app.routers import (
         landing, dashboard, searches, leads, billing, admin, api, team, cms as cms_router,
-        integrations, privacy as privacy_router,
+        integrations, privacy as privacy_router, byo as byo_router,
     )
 
     app.include_router(auth_router)
@@ -309,6 +309,7 @@ def create_app() -> FastAPI:
     app.include_router(api.router)
     app.include_router(integrations.router)
     app.include_router(privacy_router.router)
+    app.include_router(byo_router.router)
 
     @app.exception_handler(StarletteHTTPException)
     async def http_exc(request: Request, exc: StarletteHTTPException):

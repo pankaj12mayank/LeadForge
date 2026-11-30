@@ -16,7 +16,7 @@ carry resolved credentials for a single job or request.
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -296,14 +296,42 @@ def resolve_provider(db: Session | None, key: str) -> ProviderSnapshot:
     )
 
 
-def resolve_provider_map(db: Session | None) -> dict[str, ProviderSnapshot]:
-    """Resolve all system providers, including no-key public directories."""
+def resolve_provider_map(
+    db: Session | None, org_id: int | None = None
+) -> dict[str, ProviderSnapshot]:
+    """Resolve all system providers, including no-key public directories.
+
+    With `KEY_MODE=byo` and an entitled tenant, encrypted org secrets override
+    platform API keys for matching provider keys.
+    """
     if db is not None:
         ensure_provider_defaults(db)
         keys = set(DEFAULT_KEYS) | {row.key for row in db.query(ProviderConfig.key).all()}
     else:
         keys = set(DEFAULT_KEYS)
-    return {key: resolve_provider(db, key) for key in keys}
+    result = {key: resolve_provider(db, key) for key in keys}
+
+    from app.services import byo
+
+    tenant_keys = byo.org_provider_keys(db, org_id)
+    if not tenant_keys:
+        return result
+    for key, api_key in tenant_keys.items():
+        snapshot = result.get(key)
+        if snapshot is None:
+            # Agency tenants may store keys for custom providers by name.
+            result[key] = ProviderSnapshot(
+                key=key,
+                name=key.replace("_", " ").title(),
+                kind="custom",
+                enabled=True,
+                is_public=False,
+                is_default=False,
+                api_key=api_key,
+            )
+            continue
+        result[key] = replace(snapshot, api_key=api_key, enabled=True)
+    return result
 
 
 def resolve_default_llm(db: Session | None) -> ProviderSnapshot | str:

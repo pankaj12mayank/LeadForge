@@ -449,7 +449,12 @@ def process_job(job_id: int) -> None:
 
         try:
             _touch_lease(db, job, lease_token)
-            provider_map = resolve_provider_map(db)
+            byo_org_id = (
+                org.id
+                if settings.KEY_MODE == "byo" and plan_features.get("byo_keys")
+                else None
+            )
+            provider_map = resolve_provider_map(db, org_id=byo_org_id)
             delivered, summary = asyncio.run(
                 _run_pipeline(
                     org.id, search, plan_features, target, provider_map, None, db,
@@ -574,6 +579,12 @@ def process_job(job_id: int) -> None:
                     "delivered": saved,
                     "credits_used": used,
                     "duration_ms": summary.get("duration_ms"),
+                    # Phase 6 — weekly fresh-lead delivery payload.
+                    "fresh_leads": saved,
+                    "provenance_count": provenance_count,
+                    "verification_count": verification_count,
+                    "schedule_cron": search.schedule_cron if search else None,
+                    "delivery_targets": ["webhook", "crm"],
                 },
             )
             db.commit()

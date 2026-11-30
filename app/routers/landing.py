@@ -8,6 +8,8 @@ from app.auth.deps import current_user, is_system_owner
 from app.config import settings
 from app.db import get_db
 from app.models import BlogPost, Plan
+from app.services import signals
+from app.services.cms import get_cms
 
 router = APIRouter()
 
@@ -52,3 +54,27 @@ def privacy(request: Request):
 @router.get("/terms", name="terms")
 def terms(request: Request):
     return _render(request, "terms.html", settings=settings)
+
+
+@router.get("/proof", name="proof")
+def proof(request: Request, db: Session = Depends(get_db)):
+    """Public, aggregate proof derived from stored pipeline rows only."""
+    return _render(
+        request,
+        "proof.html",
+        counters=signals.proof_counters(db),
+        settings=settings,
+    )
+
+
+@router.get("/compare", name="compare")
+def compare(request: Request, db: Session = Depends(get_db)):
+    """Capability comparison backed by the same proof counters."""
+    content = get_cms(db)
+    return _render(
+        request,
+        "compare.html",
+        comparison=content.get("comparison", {}),
+        counters=signals.proof_counters(db),
+        settings=settings,
+    )

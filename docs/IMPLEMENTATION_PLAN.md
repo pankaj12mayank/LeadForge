@@ -258,8 +258,8 @@ Evidence is written to `docs/audit/`. CI mirrors these checks on an ephemeral Po
 | 3 — API + integrations | **PASS** (local automated gate) | `docs/audit/PHASE3_EVIDENCE.md` |
 | 4 — Security + global compliance | **PASS** (local automated gate) | `docs/audit/PHASE4_EVIDENCE.md` |
 | 5 — Production ops + automation | **PASS** (local automated gate) | `docs/audit/PHASE5_EVIDENCE.md` |
-| 6–7 | Pending | — |
-
+| 6 — Differentiation + growth | **PASS** (local automated gate) | `docs/audit/PHASE6_EVIDENCE.md` |
+| 7 — Validation gate | **BLOCKED (external evidence)** | `docs/audit/VALIDATION_TRACKER.md` |
 Phase 4 starts only after Phase 3 evidence is reviewed and accepted. Live Stripe/SMTP/tax/pilot validation, real-provider staging p95, and real customer API traffic remain tracked as later blockers and are not claimed here.
 
 ---
