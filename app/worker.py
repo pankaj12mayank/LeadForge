@@ -20,8 +20,8 @@ from app.models import (
     Job, JobStatus, Lead, LeadProvenance, LeadVerification, Organization, Search, User,
 )
 from app.services import (
-    billing_state, cost, enrich, identity, merge, planner, privacy, quota, score, sources, suppression,
-    verification, webhooks,
+    billing_state, cost, enrich, identity, merge, observability, planner, privacy, quota, score,
+    sources, suppression, verification, webhooks,
 )
 from app.services.domain_cache import DomainCache
 from app.services.http import close_http_client, gather_limited, get_http_client
@@ -401,6 +401,8 @@ def _provenance_for(
 def process_job(job_id: int) -> None:
     db = SessionLocal()
     state: dict[str, object] = {}
+    _job_token = observability.job_id_var.set(str(job_id))
+    observability.increment("jobs_processed_total")
     try:
         job = db.get(Job, job_id)
         if not job:
@@ -580,6 +582,7 @@ def process_job(job_id: int) -> None:
             db.rollback()
         log.info("job %s done: %s", job.id, summary)
     finally:
+        observability.job_id_var.reset(_job_token)
         db.close()
 
 
@@ -654,6 +657,8 @@ def poll_once() -> None:
 def run_forever(stop_event=None) -> None:
     """Run the worker until `stop_event` is set (or forever if omitted)."""
     privacy.configure_log_redaction()
+    observability.configure_json_logging()
+    observability.init_sentry()
     log.info("LeadForge worker starting")
     while stop_event is None or not stop_event.is_set():
         poll_once()
@@ -662,3 +667,7 @@ def run_forever(stop_event=None) -> None:
         elif stop_event.wait(POLL_INTERVAL):
             break
     log.info("LeadForge worker stopped")
+
+
+if __name__ == "__main__":  # pragma: no cover - process entrypoint
+    run_forever()

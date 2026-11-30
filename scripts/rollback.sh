@@ -3,7 +3,8 @@
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/leadforge}"
-HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8000/healthz}"
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8000/readyz}"
+LEADFORGE_WORKER_SERVICE="${LEADFORGE_WORKER_SERVICE:-leadforge-worker}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/leadforge}"
 TARGET_REVISION="${1:-}"
 cd "$APP_DIR"

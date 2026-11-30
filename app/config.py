@@ -22,7 +22,9 @@ class Settings(BaseSettings):
     BASE_URL: str = "http://127.0.0.1:8000"
     PORT: int = 8000
     LOG_LEVEL: str = "INFO"
+    LOG_FORMAT: Literal["text", "json"] = "text"
     SENTRY_DSN: str | None = None
+    SENTRY_TRACES_SAMPLE_RATE: float = 0.0
     CSRF_ENFORCE: bool = True
     SECRET_KEY_PREVIOUS: str | None = None
     SECURITY_HEADERS_ENABLED: bool = True
@@ -111,6 +113,14 @@ class Settings(BaseSettings):
     # Rate limiting
     RATE_LIMIT_JOBS_PER_HOUR: int = 20
     RATE_LIMIT_AUTH_PER_HOUR: int = 15
+
+    # Phase 5 — production operations (configuration only; no prod code edits)
+    METRICS_TOKEN: str | None = None
+    READYZ_REQUIRE_MIGRATIONS: bool = True
+    ALEMBIC_HEAD: str = "k4l5m6n7o8p9"
+    STALE_JOB_MINUTES: int = 15
+    ALERT_COST_PER_LEAD_USD: float = 0.12
+    RESTORE_TEST_DB_URL: str | None = None
 
     @model_validator(mode="after")
     def _enforce_canonical_trial(self) -> "Settings":

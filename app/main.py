@@ -18,11 +18,12 @@ from pathlib import Path
 from app.auth.deps import is_system_owner
 from app.auth.security import verify_csrf_token
 from app.config import settings
-from app.db import SessionLocal, database_status
+from app.db import SessionLocal, database_status, engine
 from app.models import *  # noqa: F401,F403
 from app.services.cms import get_cms
 from app.services.markdown import render_markdown
 from app.services.privacy import configure_log_redaction
+from app.services import observability
 from app.services.seo import json_ld as build_json_ld
 from app.responses import hx_toast, redirect_with_toast
 
@@ -125,6 +126,8 @@ async def lifespan(app: FastAPI):
     global _worker_thread, _worker_stop
     logging.basicConfig(level=settings.LOG_LEVEL.upper())
     configure_log_redaction()
+    observability.configure_json_logging()
+    observability.init_sentry()
 
     # Tests and dedicated-worker deployments must not run an embedded worker
     # inside the web process: leaked threads hold DB locks and cause deadlocks.
@@ -213,9 +216,78 @@ def create_app() -> FastAPI:
                 )
         return response
 
+    @app.middleware("http")
+    async def request_context(request: Request, call_next):
+        """Attach a request ID to every response and structured log line."""
+        import uuid
+
+        rid = request.headers.get("x-request-id") or uuid.uuid4().hex
+        token = observability.request_id_var.set(rid)
+        observability.increment("http_requests_total")
+        try:
+            response = await call_next(request)
+        except Exception:
+            observability.increment("http_errors_total")
+            raise
+        finally:
+            observability.request_id_var.reset(token)
+        response.headers.setdefault("X-Request-ID", rid)
+        if response.status_code >= 500:
+            observability.increment("http_errors_total")
+        return response
+
     @app.get("/healthz", response_class=PlainTextResponse)
     async def healthz():
         return "ok"
+
+    @app.get("/readyz")
+    async def readyz():
+        """Liveness + DB + migration gate used by deploy/rollback scripts."""
+        db_ok, db_reason = database_status()
+        revision: str | None = None
+        if db_ok:
+            from sqlalchemy import text
+
+            try:
+                with engine.connect() as conn:
+                    row = conn.execute(text("SELECT version_num FROM alembic_version")).first()
+                    revision = row[0] if row else None
+            except Exception:  # noqa: BLE001
+                db_ok = False
+                db_reason = "alembic_version table missing or unreadable"
+        migration_ok = (
+            not settings.READYZ_REQUIRE_MIGRATIONS
+            or revision == settings.ALEMBIC_HEAD
+        )
+        ok = db_ok and migration_ok
+        return JSONResponse(
+            {
+                "ready": ok,
+                "db": db_ok,
+                "db_reason": db_reason,
+                "revision": revision,
+                "expected_revision": settings.ALEMBIC_HEAD,
+                "migration_ok": migration_ok,
+            },
+            status_code=200 if ok else 503,
+        )
+
+    @app.get("/ops/metrics")
+    async def ops_metrics(request: Request):
+        """Counter + DB alert snapshot. Token protected when configured."""
+        configured = settings.METRICS_TOKEN
+        supplied = request.headers.get("x-metrics-token", "")
+        if configured and supplied != configured:
+            return JSONResponse({"detail": "Forbidden"}, status_code=403)
+        db = SessionLocal()
+        try:
+            alerts = observability.alert_probe(db)
+        finally:
+            db.close()
+        return {
+            "counters": observability.snapshot(),
+            "alerts": alerts,
+        }
 
     app.mount("/static", StaticFiles(directory=str(_APP_DIR / "static")), name="static")
 

@@ -21,6 +21,9 @@ cryptography==50.0.1
 # Billing / integrations
 razorpay==2.0.1
 
+# Observability (DSN-gated; no code change to enable)
+sentry-sdk==3.0.2
+
 # Dev / test
 pgserver==0.1.4
 pytest==9.1.1

@@ -41,6 +41,7 @@ SECRET_KEY=$SECRET_KEY
 BASE_URL=https://$DOMAIN
 PORT=8000
 LOG_LEVEL=INFO
+LOG_FORMAT=json
 DATABASE_URL=postgresql+psycopg2://$DB_USER:$DB_PASSWORD@localhost:5432/$DB_NAME
 DB_POOL_SIZE=5
 LLM_PROVIDER=none
@@ -60,6 +61,13 @@ DSAR_SLA_DAYS=30
 SECRET_KEY_PREVIOUS=
 SECURITY_HEADERS_ENABLED=true
 PII_LOG_REDACTION=true
+LF_DISABLE_EMBEDDED_WORKER=1
+METRICS_TOKEN=
+READYZ_REQUIRE_MIGRATIONS=true
+ALEMBIC_HEAD=k4l5m6n7o8p9
+STALE_JOB_MINUTES=15
+ALERT_COST_PER_LEAD_USD=0.12
+RESTORE_TEST_DB_URL=
 EOF
 echo "DATABASE_USER=$DB_USER" >> "$APP_DIR/.env.db"
 echo "DATABASE_PASSWORD=$DB_PASSWORD" >> "$APP_DIR/.env.db"
@@ -95,8 +103,30 @@ ReadWritePaths=$APP_DIR
 WantedBy=multi-user.target
 UNIT
 
+cat > /etc/systemd/system/leadforge-worker.service <<UNIT
+[Unit]
+Description=LeadForge worker
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+WorkingDirectory=$APP_DIR
+EnvironmentFile=$APP_DIR/.env
+ExecStart=$APP_DIR/venv/bin/python -m app.worker
+Restart=always
+User=$APP_USER
+Group=$APP_USER
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=$APP_DIR
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
 systemctl daemon-reload
-systemctl enable --now leadforge-web
+systemctl enable --now leadforge-web leadforge-worker
 
 echo "[setup] Caddy reverse proxy + HTTPS..."
 cat > /etc/caddy/Caddyfile <<CF
@@ -106,12 +136,15 @@ $DOMAIN {
 CF
 systemctl enable --now caddy
 
-echo "[setup] daily pg_dump backup (7-day retention)..."
+echo "[setup] daily pg_dump backup as non-root (7-day retention)..."
+install -d -o "$APP_USER" -g "$APP_USER" -m 700 /var/backups/leadforge
+printf 'localhost:5432:%s:%s:%s\n' "$DB_NAME" "$DB_USER" "$DB_PASSWORD" > "$APP_DIR/.pgpass"
+chown "$APP_USER":"$APP_USER" "$APP_DIR/.pgpass"
+chmod 600 "$APP_DIR/.pgpass"
 cat > /etc/cron.d/leadforge-backup <<CRON
-0 2 * * * root pg_dump -U $DB_USER -d $DB_NAME | gzip > /var/backups/leadforge/\$(date +\%F).sql.gz && find /var/backups/leadforge -mtime +7 -delete
+0 2 * * * $APP_USER cd $APP_DIR && PGPASSFILE=$APP_DIR/.pgpass pg_dump -h localhost -U $DB_USER -d $DB_NAME | gzip > /var/backups/leadforge/\$(date +\%F).sql.gz && find /var/backups/leadforge -mtime +7 -delete
 CRON
-mkdir -p /var/backups/leadforge
 chmod 600 /etc/cron.d/leadforge-backup
 service cron reload 2>/dev/null || true
 
-echo "[setup] done. Web: https://$DOMAIN  Worker running via systemd"
+echo "[setup] done. Web: https://$DOMAIN  Worker: systemd leadforge-worker  Backups: $APP_USER cron"
