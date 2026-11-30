@@ -36,6 +36,21 @@ def ensure_schema_updates(bind=None) -> None:
         pass
 
 
+def database_status() -> tuple[bool, str]:
+    """Return ``(reachable, one_line_reason)`` for the configured database.
+
+    Used at web startup so an embedded worker is not launched against a dead
+    connection, where it would only emit full tracebacks on every poll.
+    """
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return True, ""
+    except Exception as exc:  # noqa: BLE001
+        lines = str(exc).strip().splitlines()
+        return False, lines[0] if lines else type(exc).__name__
+
+
 def get_db():
     db = SessionLocal()
     try:

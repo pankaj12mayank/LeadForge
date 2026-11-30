@@ -18,7 +18,7 @@ from pathlib import Path
 from app.auth.deps import is_system_owner
 from app.auth.security import verify_csrf_token
 from app.config import settings
-from app.db import SessionLocal
+from app.db import SessionLocal, database_status
 from app.models import *  # noqa: F401,F403
 from app.services.cms import get_cms
 from app.services.markdown import render_markdown
@@ -127,6 +127,20 @@ async def lifespan(app: FastAPI):
     # Tests and dedicated-worker deployments must not run an embedded worker
     # inside the web process: leaked threads hold DB locks and cause deadlocks.
     if os.getenv("LF_DISABLE_EMBEDDED_WORKER", "").strip().lower() in {"1", "true", "yes"}:
+        try:
+            yield
+        finally:
+            from app.services.http import close_http_client
+            await close_http_client()
+        return
+
+    db_ok, db_reason = database_status()
+    if not db_ok:
+        logging.error(
+            "Database unreachable (%s); embedded worker disabled. "
+            "Point DATABASE_URL at a running Postgres and run `alembic upgrade head`.",
+            db_reason,
+        )
         try:
             yield
         finally:

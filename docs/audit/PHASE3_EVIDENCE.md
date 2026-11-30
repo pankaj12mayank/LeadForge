@@ -61,3 +61,20 @@ The only pytest warning is Starlette's external `anyio.abc.BlockingPortal` depre
 - Live API usage with real Stripe/SMTP/tax credentials, real-provider staging p95, and customer pilot validation remain open launch blockers from earlier phases and are not claimed here.
 
 Phase 3 may now be marked **PASS (local automated gate)**. Phase 4 starts only after this evidence is reviewed and accepted.
+
+## Post-audit hotfix — local dev DB outage and worker log storm
+
+**Reported symptom:** Uvicorn on `127.0.0.1:8001` repeatedly logged a full `psycopg2.OperationalError` traceback from `leadforge.worker` every 3 seconds: connection to `127.0.0.1:54320` refused.
+
+**Root cause:** the local `.env` points at the embedded dev Postgres on port `54320` (`scripts/dev_db.py`). That server was stopped. After restarting it, a second issue appeared: the dev database was still at Alembic revision `a6b7c8d9e0f1`, so Phase 1–3 columns/tables (`jobs.heartbeat_at`, `cost_events`, `webhook_endpoints`, ...) did not exist. A legacy startup patch had already created `payments.plan_id` with a differently named FK, which made `b7c8d9e0f1a2` fail with `DuplicateColumn`.
+
+**Resolution:**
+- Started the embedded dev DB with `python scripts/dev_db.py`; no `.env` change and no local data loss.
+- Reconciled the legacy `payments_plan_id_fkey` to the Alembic name `fk_payments_plan_id`, created `ix_payments_plan_id`, stamped `b7c8d9e0f1a2`, then ran `alembic upgrade head`. DB is now at `j3k4l5m6n7o8` (head) with all Phase 1–3 schema present.
+- Added `database_status()` in `app/db.py` and a startup preflight in `app/main.py`: if the DB is unreachable, one clear ERROR is logged and the embedded worker is not started.
+- Updated `worker.poll_once()` to handle `OperationalError` separately: one concise log per 60-second cooldown, no full traceback, plus a single recovery log when the DB returns.
+- Added `tests/test_worker_resilience.py` (outage cooldown, recovery log, preflight helper).
+
+**Verification after hotfix:** `python -m pytest -q` → `111 passed, 1 warning`; `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/audit.ps1` → `AUDIT PASSED`; coverage `70%`; real embedded-worker startup check → `health 200 ok`, worker started/stopped with no DB errors. Preflight failure is covered by `test_lifespan_skips_embedded_worker_when_db_unreachable`.
+
+Phases 0–3 remain **PASS (local automated gate)**. Live provider/staging/legal items listed above are still open; the hotfix does not claim them.

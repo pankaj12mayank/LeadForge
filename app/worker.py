@@ -12,6 +12,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import and_, func, or_, text
+from sqlalchemy.exc import OperationalError
 
 from app.config import settings
 from app.db import SessionLocal
@@ -30,6 +31,8 @@ from app.services.sources.registry import policy_for
 log = logging.getLogger("leadforge.worker")
 POLL_INTERVAL = 3
 STALE_RUNNING_MINUTES = 15
+DB_ERROR_COOLDOWN_SECONDS = 60
+_last_db_error_log = 0.0
 
 
 def _now() -> datetime:
@@ -614,6 +617,7 @@ def enqueue_saved_searches(db) -> int:
 
 def poll_once() -> None:
     """Claim and process at most one queued job; safe to call in a loop."""
+    global _last_db_error_log
     db = SessionLocal()
     try:
         recovered = _recover_stale(db)
@@ -627,6 +631,20 @@ def poll_once() -> None:
             asyncio.run(webhooks.deliver_pending(db))
         except Exception as exc:  # noqa: BLE001
             log.warning("webhook delivery failed: %s", exc)
+        if _last_db_error_log:
+            log.info("database reachable again; worker resumed")
+            _last_db_error_log = 0.0
+    except OperationalError as exc:
+        # A stopped database is an environment problem, not a job bug. Log one
+        # concise line per cooldown window instead of a full traceback every poll.
+        now = time.monotonic()
+        if now - _last_db_error_log >= DB_ERROR_COOLDOWN_SECONDS:
+            lines = str(exc).strip().splitlines()
+            log.error(
+                "database unreachable (%s); worker will retry",
+                lines[0] if lines else type(exc).__name__,
+            )
+            _last_db_error_log = now
     except Exception as exc:  # noqa: BLE001
         log.exception("worker loop error: %s", exc)
     finally:
