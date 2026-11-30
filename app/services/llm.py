@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Generic, TypeVar
+from typing import Generic, TypeVar
 
 import httpx
 from pydantic import BaseModel

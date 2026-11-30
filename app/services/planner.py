@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-from typing import Any
 
 from app.services.llm import LLMError, call_json_with_failover
 from app.schemas.lead_plan import LeadPlan

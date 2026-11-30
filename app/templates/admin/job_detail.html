@@ -1,0 +1,59 @@
+{% extends "layouts/admin.html" %}
+{% set active_page = 'jobs' %}
+{% block title %}Admin Job #{{ job.id }} — LeadForge{% endblock %}
+
+{% block content %}
+{% set st = (job.status.value|default(job.status))|string %}
+{% set summary = summary if summary is defined else (job.result_summary or {}) %}
+<div class="lf-view" style="display:flex;flex-direction:column;gap:20px;width:100%;">
+
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <a href="/admin/jobs" class="lf-link" style="color:var(--mut);font-weight:700;font-size:14px;">&larr; Jobs Monitor</a>
+      <span style="color:var(--line);">&bull;</span>
+      <span class="mono" style="font-weight:700;color:var(--fg);font-size:14px;">Job #{{ job.id }}</span>
+      {% if summary.get('admin_test') %}
+      <span class="mono" style="font-size:11px;font-weight:700;padding:3px 8px;border-radius:7px;background:var(--surf2);border:1px solid var(--acc);color:var(--acc);">ADMIN TEST RUN</span>
+      {% endif %}
+    </div>
+
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      {% if st in ['failed', 'queued'] %}
+      <form method="post" action="/admin/jobs/{{ job.id }}/retry" style="margin:0;">
+        <button type="submit" class="lf-btn lf-ghost" style="padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surf);color:var(--fg);font-weight:700;font-size:13px;min-height:38px;">Retry</button>
+      </form>
+      {% endif %}
+      {% if st in ['running', 'queued'] %}
+      <form method="post" action="/admin/jobs/{{ job.id }}/cancel" style="margin:0;">
+        <button type="submit" class="lf-btn lf-btn-ghost-danger" style="padding:8px 14px;border-radius:10px;font-weight:700;font-size:13px;min-height:38px;">Cancel</button>
+      </form>
+      {% endif %}
+      <a href="/admin/lead-search{{ '?search_id=' ~ job.search_id if job.search_id else '' }}" class="lf-btn lf-primary-btn" style="padding:8px 16px;border-radius:10px;font-weight:700;font-size:13px;min-height:38px;">Open Lead Explorer</a>
+    </div>
+  </div>
+
+  <div class="lf-card lf-card-static" style="padding:22px 26px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);">
+    <div style="font-size:12px;color:var(--mut);font-weight:700;text-transform:uppercase;letter-spacing:.04em;">Search Query</div>
+    <div style="font-size:18px;font-weight:700;color:var(--fg);margin-top:6px;">
+      {{ search.query if search else (summary.get('query') or 'Background job #' ~ job.id) }}
+    </div>
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:18px;font-size:13px;color:var(--mut);">
+      <div>Organization: <strong style="color:var(--fg);">{{ org.name if org else 'Org #' ~ job.org_id }}</strong></div>
+      {% if creator %}<div>Launched by: <strong style="color:var(--fg);">{{ creator.name or creator.email }}</strong></div>{% endif %}
+      <div>Target: <span class="mono" style="color:var(--fg);font-weight:600;">{{ summary.get('target_count', 10) }} leads</span></div>
+      <div>Created: <span class="mono" style="color:var(--fg);font-weight:600;">{{ job.created_at.strftime('%d %b %Y, %H:%M UTC') if job.created_at else '-' }}</span></div>
+    </div>
+  </div>
+
+  <div id="admin-job-status-container"
+       hx-get="/admin/jobs/{{ job.id }}/status"
+       hx-trigger="load"
+       hx-swap="innerHTML">
+    <div class="lf-card" style="padding:36px;border:1px solid var(--line);border-radius:20px;background:var(--surf);text-align:center;">
+      <div class="lf-skel" style="height:22px;width:220px;margin:0 auto 14px;border-radius:8px;"></div>
+      <div class="lf-skel" style="height:10px;width:100%;border-radius:4px;"></div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

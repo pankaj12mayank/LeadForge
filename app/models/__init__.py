@@ -49,9 +49,22 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(255), default="")
     role: Mapped[Role] = mapped_column(Enum(Role), default=Role.tenant_owner)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    session_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
     memberships: Mapped[list["Membership"]] = relationship(back_populates="user")
+
+
+class PasswordResetToken(Base):
+    """Single-use password reset token hash. The raw token is never stored."""
+
+    __tablename__ = "password_reset_tokens"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class Organization(Base):
@@ -88,6 +101,13 @@ class Plan(Base):
     monthly_credits: Mapped[int] = mapped_column(Integer, default=0)
     seats: Mapped[int] = mapped_column(Integer, default=1)
     features: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Global pricing is USD-canonical; INR remains an optional local mirror.
+    price_usd_monthly: Mapped[int] = mapped_column(Integer, default=0)
+    price_usd_annual: Mapped[int] = mapped_column(Integer, default=0)
+    stripe_product_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    stripe_price_monthly_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    stripe_price_annual_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    billing_interval: Mapped[str] = mapped_column(String(16), default="month")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -95,7 +115,9 @@ class SubStatus(str, enum.Enum):
     trialing = "trialing"
     active = "active"
     past_due = "past_due"
+    paused = "paused"
     cancelled = "cancelled"
+    expired = "expired"
     completed = "completed"
 
 
@@ -106,8 +128,14 @@ class Subscription(Base):
     plan_id: Mapped[int] = mapped_column(ForeignKey("plans.id"))
     status: Mapped[SubStatus] = mapped_column(Enum(SubStatus), default=SubStatus.trialing)
     razorpay_subscription_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    stripe_customer_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    stripe_subscription_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     current_period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     trial_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, default=False)
+    grace_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    trial_will_end_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    dunning_stage: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -121,6 +149,8 @@ class CreditPackage(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     credits: Mapped[int] = mapped_column(Integer, default=0)
     price_inr: Mapped[int] = mapped_column(Integer, default=0)
+    price_usd: Mapped[int] = mapped_column(Integer, default=0)
+    stripe_price_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     currency: Mapped[str] = mapped_column(String(8), default="INR")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
@@ -160,12 +190,73 @@ class Payment(Base):
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True, index=True)
     webhook_event_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Phase 1 billing metadata. Amounts in *_minor are provider minor units.
+    invoice_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    invoice_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    invoice_pdf_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    tax_transaction_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    tax_amount_minor: Mapped[int] = mapped_column(BigInteger, default=0)
+    tax_currency: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    billing_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    billing_interval: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    stripe_subscription_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
     org: Mapped[Organization] = relationship()
     package: Mapped[CreditPackage | None] = relationship()
     plan: Mapped[Plan | None] = relationship()
+
+
+class Invoice(Base):
+    """Provider invoice with tax line and hosted PDF link."""
+
+    __tablename__ = "invoices"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    payment_id: Mapped[int | None] = mapped_column(
+        ForeignKey("payments.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    provider: Mapped[str] = mapped_column(String(32), default="stripe")
+    provider_invoice_id: Mapped[str] = mapped_column(String(255))
+    number: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="paid", index=True)
+    currency: Mapped[str] = mapped_column(String(8), default="USD")
+    subtotal_minor: Mapped[int] = mapped_column(BigInteger, default=0)
+    tax_minor: Mapped[int] = mapped_column(BigInteger, default=0)
+    tax_transaction_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    total_minor: Mapped[int] = mapped_column(BigInteger, default=0)
+    hosted_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    pdf_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+    __table_args__ = (
+        UniqueConstraint("provider", "provider_invoice_id", name="uq_invoice_provider_id"),
+    )
+
+
+class BillingTransition(Base):
+    """Idempotent audit log of subscription state-machine transitions."""
+
+    __tablename__ = "billing_transitions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    from_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    to_status: Mapped[str] = mapped_column(String(32))
+    reason: Mapped[str] = mapped_column(String(255), default="")
+    idempotency_key: Mapped[str | None] = mapped_column(String(255), nullable=True, unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
+class TrialEnrollment(Base):
+    """One free trial per verified email domain and device fingerprint."""
+
+    __tablename__ = "trial_enrollments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    email_domain: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    fingerprint_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
 class CreditLedger(Base):
@@ -216,6 +307,8 @@ class Job(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    lease_token: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     result_summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
@@ -261,6 +354,13 @@ class WebhookEvent(Base):
     payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class RateLimitEvent(Base):
+    __tablename__ = "rate_limit_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(255), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
 class AuditLog(Base):

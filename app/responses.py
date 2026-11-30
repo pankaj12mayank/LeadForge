@@ -57,18 +57,20 @@ def hx_toast(
     return HTMLResponse("", status_code=status_code, headers=merged)
 
 
+def safe_referer_target(request: Request, fallback: str = "/") -> str:
+    """Return a same-origin path from Referer, never a raw external URL."""
+    target = request.headers.get("referer") or fallback
+    parsed = urlparse(target)
+    if parsed.netloc and parsed.netloc != request.url.netloc:
+        return fallback
+    if parsed.path == request.url.path:
+        return fallback
+    safe = parsed.path or fallback
+    return safe + ("?" + parsed.query if parsed.query else "")
+
+
 def not_found(request: Request, msg: str = "Not found") -> HTMLResponse | RedirectResponse:
     """Friendlier 404 that never shows a bare inline text message."""
     if request.headers.get("hx-request"):
         return hx_toast(msg, "bad", "Not found", status_code=404)
-    target = request.headers.get("referer") or "/"
-    parsed = urlparse(target)
-    if parsed.netloc and parsed.netloc != request.url.netloc:
-        target = "/"
-    elif parsed.path == request.url.path:
-        target = "/"
-    else:
-        target = parsed.path or "/"
-        if parsed.query:
-            target += "?" + parsed.query
-    return redirect_with_toast(target, msg, "bad", "Not found")
+    return redirect_with_toast(safe_referer_target(request), msg, "bad", "Not found")

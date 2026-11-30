@@ -67,6 +67,38 @@ DEFAULT_EVENTS: dict[str, dict[str, Any]] = {
         "label": "Payment failed",
         "description": "Sent when a subscription payment attempt fails.",
     },
+    "trial_ending": {
+        "label": "Trial ending soon",
+        "description": "Sent three days before the free trial ends.",
+    },
+    "trial_expired": {
+        "label": "Trial or plan expired",
+        "description": "Sent when access expires and the workspace becomes read-only.",
+    },
+    "dunning_1": {
+        "label": "Payment retry — first notice",
+        "description": "Sent when a recurring payment first fails and the grace period starts.",
+    },
+    "dunning_2": {
+        "label": "Payment retry — second notice",
+        "description": "Sent during the payment grace period.",
+    },
+    "dunning_3": {
+        "label": "Payment retry — final notice",
+        "description": "Sent before recurring access is revoked.",
+    },
+    "subscription_canceled": {
+        "label": "Subscription canceled",
+        "description": "Sent when a subscription is canceled or revoked.",
+    },
+    "subscription_paused": {
+        "label": "Subscription paused",
+        "description": "Sent when a subscription is paused.",
+    },
+    "payment_action_required": {
+        "label": "Payment action required",
+        "description": "Sent when a recurring payment needs customer authentication.",
+    },
 }
 
 
@@ -245,6 +277,152 @@ DEFAULT_TEMPLATES: dict[str, dict[str, str]] = {
         ),
         "theme": "light",
     },
+    "trial_ending": {
+        "name": "Trial ending soon",
+        "subject": "Your {{ app_name }} trial ends in 3 days",
+        "text_body": (
+            "Hi,\n\nYour free trial for {{ workspace_name }} ends in 3 days.\n"
+            "Choose a plan to keep sourcing leads without interruption: {{ billing_url }}\n\nPowered by SSP"
+        ),
+        "html_body": _html(
+            "#B54708",
+            "{{ theme_bg }}",
+            "{{ theme_fg }}",
+            "Your free trial ends soon",
+            '<p>Your free trial for <strong>{{ workspace_name }}</strong> ends in 3 days.</p>'
+            + _cta("{{ billing_url }}", "Choose a plan", "#B54708"),
+            badge="TRIAL UPDATE",
+        ),
+        "theme": "light",
+    },
+    "trial_expired": {
+        "name": "Trial or plan expired",
+        "subject": "Your {{ app_name }} access has ended",
+        "text_body": (
+            "Hi,\n\nYour trial or subscription for {{ workspace_name }} has ended, so new searches are paused.\n"
+            "Your existing leads are still available. Choose a plan to continue: {{ billing_url }}\n\nPowered by SSP"
+        ),
+        "html_body": _html(
+            "#B42318",
+            "{{ theme_bg }}",
+            "{{ theme_fg }}",
+            "Your access has ended",
+            '<p>Your trial or subscription for <strong>{{ workspace_name }}</strong> has ended. New searches are paused, but your saved leads remain.</p>'
+            + _cta("{{ billing_url }}", "Choose a plan", "#B42318"),
+            badge="ACCESS UPDATE",
+        ),
+        "theme": "light",
+    },
+    "dunning_1": {
+        "name": "Payment failed — first notice",
+        "subject": "Action needed: your {{ app_name }} payment failed",
+        "text_body": (
+            "Hi,\n\nWe could not renew {{ plan_name }} for {{ workspace_name }}.\n"
+            "You have {{ grace_days }} days to update your payment method before access is paused.\n"
+            "Update billing: {{ billing_url }}\n\nPowered by SSP"
+        ),
+        "html_body": _html(
+            "#B54708",
+            "{{ theme_bg }}",
+            "{{ theme_fg }}",
+            "We could not renew your plan",
+            '<p>We could not renew <strong>{{ plan_name }}</strong> for <strong>{{ workspace_name }}</strong>.</p>'
+            '<p>You have <strong>{{ grace_days }} days</strong> to update your payment method.</p>'
+            + _cta("{{ billing_url }}", "Update payment method", "#B54708"),
+            badge="PAYMENT ACTION",
+        ),
+        "theme": "light",
+    },
+    "dunning_2": {
+        "name": "Payment failed — reminder",
+        "subject": "Reminder: update your {{ app_name }} payment method",
+        "text_body": (
+            "Hi,\n\nYour {{ plan_name }} payment for {{ workspace_name }} is still failing.\n"
+            "Please update billing within {{ grace_days }} days: {{ billing_url }}\n\nPowered by SSP"
+        ),
+        "html_body": _html(
+            "#B54708",
+            "{{ theme_bg }}",
+            "{{ theme_fg }}",
+            "Payment still needs attention",
+            '<p>Your <strong>{{ plan_name }}</strong> payment for <strong>{{ workspace_name }}</strong> is still failing.</p>'
+            + _cta("{{ billing_url }}", "Update payment method", "#B54708"),
+            badge="PAYMENT REMINDER",
+        ),
+        "theme": "light",
+    },
+    "dunning_3": {
+        "name": "Payment failed — final notice",
+        "subject": "Final notice: {{ app_name }} access will pause soon",
+        "text_body": (
+            "Hi,\n\nThis is the final reminder for the failed {{ plan_name }} payment on {{ workspace_name }}.\n"
+            "Update billing now to avoid interruption: {{ billing_url }}\n\nPowered by SSP"
+        ),
+        "html_body": _html(
+            "#B42318",
+            "{{ theme_bg }}",
+            "{{ theme_fg }}",
+            "Final payment reminder",
+            '<p>This is the final reminder for the failed <strong>{{ plan_name }}</strong> payment.</p>'
+            + _cta("{{ billing_url }}", "Update payment method", "#B42318"),
+            badge="FINAL NOTICE",
+        ),
+        "theme": "light",
+    },
+    "subscription_canceled": {
+        "name": "Subscription canceled",
+        "subject": "Your {{ app_name }} subscription was canceled",
+        "text_body": (
+            "Hi,\n\nThe {{ plan_name }} subscription for {{ workspace_name }} has been canceled.\n"
+            "You can restart any time at {{ billing_url }}.\n\nPowered by SSP"
+        ),
+        "html_body": _html(
+            "#57606A",
+            "{{ theme_bg }}",
+            "{{ theme_fg }}",
+            "Subscription canceled",
+            '<p>The <strong>{{ plan_name }}</strong> subscription for <strong>{{ workspace_name }}</strong> has been canceled.</p>'
+            + _cta("{{ billing_url }}", "View billing", "#57606A"),
+            badge="PLAN UPDATE",
+        ),
+        "theme": "light",
+    },
+    "subscription_paused": {
+        "name": "Subscription paused",
+        "subject": "Your {{ app_name }} subscription is paused",
+        "text_body": (
+            "Hi,\n\nThe {{ plan_name }} subscription for {{ workspace_name }} is paused.\n"
+            "Resume it at {{ billing_url }}.\n\nPowered by SSP"
+        ),
+        "html_body": _html(
+            "#B54708",
+            "{{ theme_bg }}",
+            "{{ theme_fg }}",
+            "Subscription paused",
+            '<p>The <strong>{{ plan_name }}</strong> subscription for <strong>{{ workspace_name }}</strong> is paused.</p>'
+            + _cta("{{ billing_url }}", "Manage subscription", "#B54708"),
+            badge="PLAN UPDATE",
+        ),
+        "theme": "light",
+    },
+    "payment_action_required": {
+        "name": "Payment action required",
+        "subject": "Please confirm your {{ app_name }} payment",
+        "text_body": (
+            "Hi,\n\nYour payment for {{ workspace_name }} needs an extra confirmation step.\n"
+            "Review it here: {{ invoice_url }}\n\nPowered by SSP"
+        ),
+        "html_body": _html(
+            "#B54708",
+            "{{ theme_bg }}",
+            "{{ theme_fg }}",
+            "Payment needs confirmation",
+            '<p>Your payment for <strong>{{ workspace_name }}</strong> needs an extra confirmation step.</p>'
+            + _cta("{{ invoice_url or billing_url }}", "Confirm payment", "#B54708"),
+            badge="PAYMENT ACTION",
+        ),
+        "theme": "light",
+    },
 }
 
 
@@ -265,6 +443,14 @@ _TEMPLATE_VARIABLE_DOCS: dict[str, dict[str, str]] = {
     "subscription_activated": {"workspace_name": "Workspace name", "plan_name": "Plan name", "credits": "Plan credits"},
     "payment_receipt": {"amount": "Formatted amount", "plan_name": "Plan name", "credits": "Credits added", "gateway": "Payment gateway", "payment_id": "Payment ID"},
     "payment_failed": {"amount": "Formatted amount", "plan_name": "Plan name", "gateway": "Payment gateway", "reason": "Failure reason"},
+    "trial_ending": {"workspace_name": "Workspace name", "billing_url": "Billing page URL"},
+    "trial_expired": {"workspace_name": "Workspace name", "billing_url": "Billing page URL"},
+    "dunning_1": {"workspace_name": "Workspace name", "plan_name": "Plan name", "grace_days": "Grace days", "billing_url": "Billing page URL"},
+    "dunning_2": {"workspace_name": "Workspace name", "plan_name": "Plan name", "grace_days": "Grace days", "billing_url": "Billing page URL"},
+    "dunning_3": {"workspace_name": "Workspace name", "plan_name": "Plan name", "grace_days": "Grace days", "billing_url": "Billing page URL"},
+    "subscription_canceled": {"workspace_name": "Workspace name", "plan_name": "Plan name", "billing_url": "Billing page URL"},
+    "subscription_paused": {"workspace_name": "Workspace name", "plan_name": "Plan name", "billing_url": "Billing page URL"},
+    "payment_action_required": {"workspace_name": "Workspace name", "invoice_url": "Hosted invoice URL", "billing_url": "Billing page URL"},
 }
 
 
@@ -332,14 +518,22 @@ def render_template(template: EmailTemplate, context: dict[str, Any]) -> tuple[s
 
 def variables_for(key: str, context: dict[str, Any]) -> dict[str, Any]:
     defaults: dict[str, dict[str, Any]] = {
-        "welcome_signup": {"name": "Alex", "workspace_name": "Acme Corp", "credits": 15},
+        "welcome_signup": {"name": "Alex", "workspace_name": "Acme Corp", "credits": 25},
         "password_reset": {"reset_url": "#", "expires_minutes": 60},
         "team_invite": {"owner_name": "Alex", "workspace_name": "Acme Corp", "member_email": "teammate@acme.com"},
         "job_done": {"query": "your search", "lead_count": 0, "app_url": settings.BASE_URL},
         "job_failed": {"query": "your search", "error": "Unknown error"},
         "subscription_activated": {"workspace_name": "Acme Corp", "plan_name": "Growth", "credits": 250},
         "payment_receipt": {"amount": "₹1,499", "plan_name": "Growth", "credits": 250, "gateway": "Razorpay", "payment_id": "1042"},
-        "payment_failed": {"amount": "₹1,499", "plan_name": "Growth", "gateway": "Stripe", "reason": "Card declined"},
+        "payment_failed": {"amount": "$99", "plan_name": "Growth", "gateway": "Stripe", "reason": "Card declined"},
+        "trial_ending": {"workspace_name": "Acme Corp", "billing_url": f"{settings.BASE_URL}/billing/portal"},
+        "trial_expired": {"workspace_name": "Acme Corp", "billing_url": f"{settings.BASE_URL}/billing/portal"},
+        "dunning_1": {"workspace_name": "Acme Corp", "plan_name": "Growth", "grace_days": 7, "billing_url": f"{settings.BASE_URL}/billing/portal"},
+        "dunning_2": {"workspace_name": "Acme Corp", "plan_name": "Growth", "grace_days": 7, "billing_url": f"{settings.BASE_URL}/billing/portal"},
+        "dunning_3": {"workspace_name": "Acme Corp", "plan_name": "Growth", "grace_days": 7, "billing_url": f"{settings.BASE_URL}/billing/portal"},
+        "subscription_canceled": {"workspace_name": "Acme Corp", "plan_name": "Growth", "billing_url": f"{settings.BASE_URL}/billing/portal"},
+        "subscription_paused": {"workspace_name": "Acme Corp", "plan_name": "Growth", "billing_url": f"{settings.BASE_URL}/billing/portal"},
+        "payment_action_required": {"workspace_name": "Acme Corp", "invoice_url": "#", "billing_url": f"{settings.BASE_URL}/billing/portal"},
     }
     return {**defaults.get(key, {}), **context}
 

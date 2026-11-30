@@ -4,7 +4,7 @@ import json
 import logging
 
 from fastapi import APIRouter, Depends, Form, Header, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.auth.deps import (
@@ -13,10 +13,10 @@ from app.auth.deps import (
 from app.config import settings
 from app.db import SessionLocal, get_db
 from app.models import (
-    Organization, Payment, Plan, Subscription, SubStatus, WebhookEvent,
+    CreditPackage, Invoice, Organization, Payment, Plan, Subscription, SubStatus,
 )
 from app.responses import redirect_with_toast
-from app.services import payments as payments_service
+from app.services import billing_state, payments as payments_service
 from app.services import wallet as wallet_service
 
 log = logging.getLogger("leadforge.billing")
@@ -63,16 +63,27 @@ def billing_portal(
     org_id: int = Depends(current_org_id),
     db: Session = Depends(get_db),
 ):
-    sub = (
-        db.query(Subscription)
-        .filter(Subscription.org_id == org_id)
-        .order_by(Subscription.created_at.desc())
-        .first()
+    entitlement = billing_state.entitlements(org_id, db)
+    sub = entitlement["subscription"]
+    plan = entitlement["plan"]
+    plans = db.query(Plan).order_by(
+        Plan.price_usd_monthly.asc(), Plan.price_inr.asc(), Plan.id.asc()
+    ).all()
+    packages = (
+        db.query(CreditPackage)
+        .filter(CreditPackage.is_active.is_(True))
+        .order_by(CreditPackage.sort_order.asc(), CreditPackage.id.asc())
+        .all()
     )
-    plan = db.get(Plan, sub.plan_id) if sub else None
-    plans = db.query(Plan).order_by(Plan.price_inr).all()
+    invoices = (
+        db.query(Invoice)
+        .filter(Invoice.org_id == org_id)
+        .order_by(Invoice.created_at.desc())
+        .limit(25)
+        .all()
+    )
     credits = wallet_service.get_credits(org_id, db)
-    billing = payments_service.billing_config(db)
+    billing = payments_service.billing_config(db, provider_key="stripe")
     gateways = payments_service.configured_gateways(db)
     payments = (
         db.query(Payment)
@@ -86,10 +97,15 @@ def billing_portal(
         "portal.html",
         active_page="billing",
         page_title="Billing & Plans",
-        page_sub="Manage your workspace subscription plan and payment transactions",
+        page_sub="Manage your global subscription, invoices and credit packs",
         sub=sub,
         plan=plan,
         plans=plans,
+        packages=packages,
+        invoices=invoices,
+        entitlement=entitlement,
+        effective_status=entitlement["status"],
+        read_only=entitlement["read_only"],
         credits=credits,
         payments=payments,
         settings=settings,
@@ -108,16 +124,30 @@ def subscribe(
     request: Request,
     plan_code: str = Form("starter"),
     gateway: str = Form(""),
+    interval: str = Form("month"),
     user=Depends(require_tenant_owner),
     membership=Depends(current_membership),
     org_id: int = Depends(current_org_id),
     db: Session = Depends(get_db),
 ):
-    """Switch to a free plan directly, or start gateway checkout for paid plans."""
+    """Start a Stripe subscription; keep Razorpay and free-plan paths additive."""
     plan = db.query(Plan).filter(Plan.code == plan_code).first()
     if not plan:
         return redirect_with_toast("/billing/portal", "That plan was not found.", "warn", "Plan unavailable")
-    if int(plan.price_inr or 0) > 0:
+    paid = int(plan.price_usd_monthly or 0) > 0 or int(plan.price_inr or 0) > 0
+    if not paid:
+        sub = billing_state.current_subscription(db, org_id)
+        if not sub:
+            sub = Subscription(org_id=org_id, plan_id=plan.id, status=SubStatus.trialing)
+            db.add(sub)
+            db.flush()
+        sub.plan_id = plan.id
+        billing_state.transition(db, sub, SubStatus.active, reason="free plan selected")
+        _notify_subscription_activated(db, org_id, user.email, plan)
+        return redirect_with_toast("/billing/portal", f"Switched to {plan.name}.", "ok", "Plan updated")
+
+    if (gateway or "").strip().lower() == "razorpay":
+        # Preserve the legacy one-time Razorpay flow for existing customers.
         return credit_checkout(
             request,
             plan_id=plan.id,
@@ -128,24 +158,54 @@ def subscribe(
             db=db,
         )
 
-    sub = (
-        db.query(Subscription)
-        .filter(Subscription.org_id == org_id)
-        .order_by(Subscription.created_at.desc())
-        .first()
-    )
-    if sub:
-        sub.plan_id = plan.id
-        sub.status = SubStatus.active
-    else:
-        db.add(Subscription(
-            org_id=org_id,
-            plan_id=plan.id,
-            status=SubStatus.active,
-        ))
-    db.commit()
-    _notify_subscription_activated(db, org_id, user.email, plan)
-    return redirect_with_toast("/billing/portal", f"Switched to {plan.name}.", "ok", "Plan updated")
+    try:
+        payment = payments_service.create_subscription_checkout(
+            db, org_id, plan, interval=interval, provider_key="stripe"
+        )
+    except payments_service.PaymentNotConfigured as exc:
+        return redirect_with_toast("/billing/portal", str(exc), "warn", "Payments not configured")
+    except payments_service.PaymentError as exc:
+        return redirect_with_toast("/billing/portal", str(exc), "bad", "Checkout failed")
+    return RedirectResponse(payment.checkout_url, status_code=303)
+
+
+@router.post("/billing/portal/session")
+def stripe_billing_portal(
+    user=Depends(require_tenant_owner),
+    org_id: int = Depends(current_org_id),
+    db: Session = Depends(get_db),
+):
+    """Send the owner to Stripe's self-serve portal for invoices and cancellation."""
+    try:
+        url = payments_service.create_billing_portal_session(db, org_id)
+    except payments_service.PaymentError as exc:
+        return redirect_with_toast("/billing/portal", str(exc), "warn", "Billing portal unavailable")
+    return RedirectResponse(url, status_code=303)
+
+
+@router.post("/billing/credits/checkout")
+def credit_pack_checkout(
+    package_id: int = Form(...),
+    gateway: str = Form(""),
+    user=Depends(require_tenant_owner),
+    org_id: int = Depends(current_org_id),
+    db: Session = Depends(get_db),
+):
+    """Buy a top-up pack without changing the active plan or subscription."""
+    package = db.get(CreditPackage, package_id)
+    if not package or not package.is_active:
+        return redirect_with_toast("/billing/portal", "That credit pack is not available.", "warn", "Pack unavailable")
+    try:
+        payment = payments_service.create_credit_pack_checkout(
+            db, org_id, package, provider_key=(gateway or "").strip().lower() or None
+        )
+    except payments_service.PaymentNotConfigured as exc:
+        return redirect_with_toast("/billing/portal", str(exc), "warn", "Payments not configured")
+    except payments_service.PaymentError as exc:
+        return redirect_with_toast("/billing/portal", str(exc), "bad", "Checkout failed")
+    if payment.checkout_url:
+        return RedirectResponse(payment.checkout_url, status_code=303)
+    return redirect_with_toast("/billing/portal", "Your credit pack order was created.", "ok", "Order created")
 
 
 @router.post("/billing/checkout")
@@ -170,12 +230,12 @@ def credit_checkout(
             .order_by(Subscription.created_at.desc())
             .first()
         )
-        if sub:
-            sub.plan_id = plan.id
-            sub.status = SubStatus.active
-        else:
-            db.add(Subscription(org_id=org_id, plan_id=plan.id, status=SubStatus.active))
-        db.commit()
+        if not sub:
+            sub = Subscription(org_id=org_id, plan_id=plan.id, status=SubStatus.trialing)
+            db.add(sub)
+            db.flush()
+        sub.plan_id = plan.id
+        billing_state.transition(db, sub, SubStatus.active, reason="free plan selected")
         _notify_subscription_activated(db, org_id, user.email, plan)
         return redirect_with_toast("/billing/portal", f"Switched to {plan.name}.", "ok", "Plan updated")
 
@@ -268,7 +328,7 @@ def stripe_checkout_return(
     )
 
 
-def _sync_subscription_status(db: Session, payload: dict) -> None:
+def _sync_subscription_status(db: Session, payload: dict, *, event_id: str | None = None) -> None:
     """Mirror Razorpay subscription lifecycle events onto local subscriptions."""
     entity = ((payload.get("payload") or {}).get("subscription") or {}).get("entity") or {}
     subscription_id = str(entity.get("id") or "")
@@ -280,14 +340,17 @@ def _sync_subscription_status(db: Session, payload: dict) -> None:
     ).first()
     if not sub:
         return
-    sub.status = {
+    target = {
         "activated": SubStatus.active,
         "charged": SubStatus.active,
         "halted": SubStatus.past_due,
         "cancelled": SubStatus.cancelled,
         "completed": SubStatus.completed,
-    }.get(status, sub.status)
-    db.commit()
+    }.get(status)
+    if target:
+        billing_state.transition(
+            db, sub, target, reason=f"razorpay {status}", event_id=event_id
+        )
 
 
 @router.post("/billing/webhook")
@@ -308,7 +371,7 @@ async def razorpay_webhook(
 
         result = payments_service.ingest_webhook(db, payload, event_id=x_razorpay_event_id)
         if result.get("status") != "duplicate":
-            _sync_subscription_status(db, payload)
+            _sync_subscription_status(db, payload, event_id=x_razorpay_event_id)
         return PlainTextResponse("ok", status_code=200)
     finally:
         db.close()
@@ -330,7 +393,7 @@ async def stripe_webhook(
             payload = json.loads(body)
         except (TypeError, ValueError, json.JSONDecodeError):
             return PlainTextResponse("bad payload", status_code=400)
-        payments_service.ingest_stripe_webhook(db, payload)
+        payments_service.ingest_stripe_webhook(db, payload, event_id=str(payload.get("id") or "") or None)
         return PlainTextResponse("ok", status_code=200)
     finally:
         db.close()

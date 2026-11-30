@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import os
 from functools import lru_cache
-from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,6 +23,7 @@ class Settings(BaseSettings):
     PORT: int = 8000
     LOG_LEVEL: str = "INFO"
     SENTRY_DSN: str | None = None
+    CSRF_ENFORCE: bool = True
 
     # Database
     DATABASE_URL: str = "postgresql+psycopg2://postgres:postgres@127.0.0.1:5432/leadforge"
@@ -79,9 +78,11 @@ class Settings(BaseSettings):
     # Webhook
     WEBHOOK_TIMEOUT: int = 10
 
-    # Credits / trial
-    TRIAL_CREDITS: int = 10
-    TRIAL_DAYS: int = 7
+    # Credits / trial / billing
+    TRIAL_CREDITS: int = 25
+    TRIAL_DAYS: int = 14
+    PAYMENT_GRACE_DAYS: int = 7
+    TRIAL_ABUSE_ENFORCE: bool = False
 
     # Admin seed
     ADMIN_EMAIL: str | None = None
@@ -90,6 +91,39 @@ class Settings(BaseSettings):
 
     # Rate limiting
     RATE_LIMIT_JOBS_PER_HOUR: int = 20
+    RATE_LIMIT_AUTH_PER_HOUR: int = 15
+
+    @model_validator(mode="after")
+    def _enforce_canonical_trial(self) -> "Settings":
+        # The launch promise is fixed: 14 days, 25 credits, no card. Never let a
+        # stale deployment env silently ship a weaker trial.
+        self.TRIAL_CREDITS = max(25, int(self.TRIAL_CREDITS))
+        self.TRIAL_DAYS = max(14, int(self.TRIAL_DAYS))
+        return self
+
+    @model_validator(mode="after")
+    def _reject_insecure_production_defaults(self) -> "Settings":
+        if not self.is_prod:
+            return self
+        weak_secrets = {
+            "change-me-in-prod",
+            "test-secret-key-do-not-use-in-prod-32chars",
+        }
+        if self.SECRET_KEY in weak_secrets or len(self.SECRET_KEY) < 32:
+            raise ValueError(
+                "SECRET_KEY must be a unique high-entropy value of at least 32 characters in prod"
+            )
+        if self.DATABASE_URL.startswith("postgresql+psycopg2://postgres:postgres@127.0.0.1"):
+            raise ValueError("DATABASE_URL must not use the local development default in prod")
+        if not self.BASE_URL.startswith("https://"):
+            raise ValueError("BASE_URL must use HTTPS in prod")
+        if self.ADMIN_PASSWORD and self.ADMIN_PASSWORD in {
+            "AdminPass123!",
+            "admin",
+            "password",
+        }:
+            raise ValueError("Weak ADMIN_PASSWORD is not allowed in prod")
+        return self
 
     @property
     def is_prod(self) -> bool:

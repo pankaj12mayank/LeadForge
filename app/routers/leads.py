@@ -1,17 +1,18 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.auth.deps import current_membership, current_org_id, require_user
 from app.config import settings
 from app.db import get_db
-from app.models import Lead, Membership, Plan, Subscription
+from app.models import Lead, Membership, Plan, Search, Subscription
 from app.pagination import paginate, page_url as build_page_url
+from app.responses import redirect_with_toast, safe_referer_target
 from app.services.exporter import export_csv, export_xlsx
 from app.services.quota import get_credits
-from app.responses import redirect_with_toast
+from app.services.search_utils import apply_lead_filters, lead_export_rows
 
 router = APIRouter()
 
@@ -35,27 +36,31 @@ def leads_list(
     q: str | None = None,
     tier: str | None = None,
     status: str | None = None,
+    source: str | None = None,
+    search_id: int | None = None,
     sort: str = "score",
     page: int = 1,
     per_page: int = 10,
     db: Session = Depends(get_db),
 ):
-    query = db.query(Lead).filter(Lead.org_id == org_id)
-    if q:
-        like = f"%{q}%"
-        query = query.filter(
-            (Lead.name.ilike(like))
-            | (Lead.company.ilike(like))
-            | (Lead.email.ilike(like))
-        )
-    if tier:
-        query = query.filter(Lead.tier == tier)
-    if status:
-        query = query.filter(Lead.status == status)
-    if sort == "score":
-        query = query.order_by(Lead.score.desc().nullslast(), Lead.created_at.desc())
-    else:
-        query = query.order_by(Lead.created_at.desc())
+    active_search = None
+    if search_id is not None:
+        candidate = db.get(Search, search_id)
+        if candidate and candidate.org_id == org_id:
+            active_search = candidate
+        else:
+            search_id = None
+
+    query = apply_lead_filters(
+        db.query(Lead),
+        q=q,
+        org_id=org_id,
+        search_id=search_id,
+        tier=tier,
+        status=status,
+        source=source,
+        sort=sort,
+    )
 
     paged = paginate(query, page, per_page)
     leads = paged["rows"]
@@ -64,8 +69,21 @@ def leads_list(
     total_pages = paged["total_pages"]
     per_page = paged["per_page"]
     range_text = paged["range_text"] + " leads"
-    filters = {"q": q or "", "tier": tier or "", "status": status or "", "sort": sort}
+    filters = {
+        "q": q or "",
+        "tier": tier or "",
+        "status": status or "",
+        "source": source or "",
+        "search_id": str(search_id) if search_id else "",
+        "sort": sort,
+    }
     base_url = build_page_url("/leads", filters)
+
+    available_sources = sorted({
+        row[0]
+        for row in db.query(Lead.source).filter(Lead.org_id == org_id, Lead.source.isnot(None)).distinct().all()
+        if row[0]
+    })
 
     credits = get_credits(org_id, db)
     sub = (
@@ -84,6 +102,9 @@ def leads_list(
         page_sub=f"{total_leads} leads sourced across your workspace",
         leads=leads,
         total_leads=total_leads,
+        active_search=active_search,
+        available_sources=available_sources,
+        search_id=search_id or "",
         page=page,
         total_pages=total_pages,
         per_page=per_page,
@@ -93,6 +114,7 @@ def leads_list(
         q=q or "",
         tier=tier or "",
         status=status or "",
+        source=source or "",
         sort=sort,
         settings=settings,
         user=user,
@@ -116,7 +138,7 @@ def bulk_status(
             {Lead.status: status}, synchronize_session=False
         )
         db.commit()
-    target_url = request.headers.get("referer") or "/leads"
+    target_url = safe_referer_target(request, "/leads")
     return redirect_with_toast(target_url, f"Marked as {status}.", "ok", "Status updated")
 
 
@@ -124,33 +146,25 @@ def bulk_status(
 def export_leads(
     request: Request,
     fmt: str = "xlsx",
+    search_id: int | None = None,
+    q: str | None = None,
+    tier: str | None = None,
+    status: str | None = None,
+    source: str | None = None,
     org_id: int = Depends(current_org_id),
     db: Session = Depends(get_db),
 ):
-    leads = db.query(Lead).filter(Lead.org_id == org_id).order_by(Lead.created_at.desc()).all()
-    rows = []
-    for l in leads:
-        rows.append(
-            {
-                "name": l.name,
-                "title": l.title,
-                "company": l.company,
-                "domain": l.domain,
-                "email": l.email,
-                "email_status": l.email_status,
-                "phone": l.phone,
-                "linkedin_url": l.linkedin_url,
-                "location": l.location,
-                "source": l.source,
-                "score": l.score,
-                "tier": l.tier,
-                "pain_point": l.pain_point,
-                "reason": l.reason,
-                "opener": l.opener,
-                "status": l.status,
-                "created_at": str(l.created_at),
-            }
-        )
+    leads = apply_lead_filters(
+        db.query(Lead),
+        q=q,
+        org_id=org_id,
+        search_id=search_id,
+        tier=tier,
+        status=status,
+        source=source,
+        sort="date",
+    ).all()
+    rows = lead_export_rows(leads)
     if fmt == "csv":
         data = export_csv(rows)
         media = "text/csv"

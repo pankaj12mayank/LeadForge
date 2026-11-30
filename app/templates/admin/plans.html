@@ -25,11 +25,45 @@
                style="margin-top:6px;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
       </div>
 
-      <!-- Price (INR) -->
-      <div>
-        <label for="p-{{ p.id }}-price" style="font-size:13px;font-weight:700;color:var(--fg);">Monthly Price (₹ INR)</label>
-        <input id="p-{{ p.id }}-price" class="lf-in mono" type="number" name="price_inr" value="{{ p.price_inr }}" required
-               style="margin-top:6px;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
+      <!-- Global pricing (USD canonical) -->
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px;">
+        <div>
+          <label for="p-{{ p.id }}-usd-month" style="font-size:13px;font-weight:700;color:var(--fg);">Monthly price (USD)</label>
+          <input id="p-{{ p.id }}-usd-month" class="lf-in mono" type="number" min="0" name="price_usd_monthly" value="{{ p.price_usd_monthly or 0 }}" required
+                 style="margin-top:6px;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
+        </div>
+        <div>
+          <label for="p-{{ p.id }}-usd-year" style="font-size:13px;font-weight:700;color:var(--fg);">Annual price (USD)</label>
+          <input id="p-{{ p.id }}-usd-year" class="lf-in mono" type="number" min="0" name="price_usd_annual" value="{{ p.price_usd_annual or 0 }}" required
+                 style="margin-top:6px;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
+        </div>
+        <div>
+          <label for="p-{{ p.id }}-price" style="font-size:13px;font-weight:700;color:var(--fg);">Local mirror (INR)</label>
+          <input id="p-{{ p.id }}-price" class="lf-in mono" type="number" min="0" name="price_inr" value="{{ p.price_inr }}" required
+                 style="margin-top:6px;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
+        </div>
+      </div>
+
+      <!-- Stripe catalog IDs -->
+      <div style="display:grid;grid-template-columns:1fr;gap:10px;">
+        <div>
+          <label for="p-{{ p.id }}-stripe-product" style="font-size:13px;font-weight:700;color:var(--fg);">Stripe Product ID (optional)</label>
+          <input id="p-{{ p.id }}-stripe-product" class="lf-in mono" type="text" name="stripe_product_id" value="{{ p.stripe_product_id or '' }}" placeholder="prod_..."
+                 style="margin-top:6px;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;min-height:44px;">
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:10px;">
+          <div>
+            <label for="p-{{ p.id }}-stripe-month" style="font-size:13px;font-weight:700;color:var(--fg);">Stripe monthly Price ID</label>
+            <input id="p-{{ p.id }}-stripe-month" class="lf-in mono" type="text" name="stripe_price_monthly_id" value="{{ p.stripe_price_monthly_id or '' }}" placeholder="price_..."
+                   style="margin-top:6px;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;min-height:44px;">
+          </div>
+          <div>
+            <label for="p-{{ p.id }}-stripe-year" style="font-size:13px;font-weight:700;color:var(--fg);">Stripe annual Price ID</label>
+            <input id="p-{{ p.id }}-stripe-year" class="lf-in mono" type="text" name="stripe_price_annual_id" value="{{ p.stripe_price_annual_id or '' }}" placeholder="price_..."
+                   style="margin-top:6px;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;min-height:44px;">
+          </div>
+        </div>
+        <div style="font-size:12px;color:var(--mut);">Leave Stripe IDs blank to use embedded catalog prices. Tax is calculated automatically by Stripe Tax.</div>
       </div>
 
       <!-- Credits per month -->

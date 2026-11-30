@@ -83,8 +83,7 @@ async def score_leads(
         "pain_point:string|null, reason:string, opener:string|null}. "
         "Higher for decision-makers with email/LinkedIn. Output ONLY JSON."
     )
-    n_strong = max(1, int(len(leads) * 0.2)) if is_pro else 0
-    for i, lead in enumerate(leads):
+    for lead in leads:
         merged = dict(lead)
         try:
             user = f"Lead: {lead}"

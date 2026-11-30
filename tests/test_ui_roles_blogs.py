@@ -536,7 +536,7 @@ def test_custom_rest_source_and_skrapp_enrichment(monkeypatch):
     assert email == "rhea@acme.io"
 
 
-def test_all_eight_system_email_templates_and_triggers(db, monkeypatch):
+def test_system_email_templates_and_triggers(db, monkeypatch):
     from app.routers import billing as billing_router
     from app.services import notifications as notif
     from app.services import payments as payments_service
@@ -559,6 +559,14 @@ def test_all_eight_system_email_templates_and_triggers(db, monkeypatch):
         "subscription_activated",
         "payment_receipt",
         "payment_failed",
+        "trial_ending",
+        "trial_expired",
+        "dunning_1",
+        "dunning_2",
+        "dunning_3",
+        "subscription_canceled",
+        "subscription_paused",
+        "payment_action_required",
     }
     assert set(notif.DEFAULT_EVENTS.keys()) == expected_keys
     assert set(notif.DEFAULT_TEMPLATES.keys()) == expected_keys
@@ -607,3 +615,222 @@ def test_all_eight_system_email_templates_and_triggers(db, monkeypatch):
     assert "search could not finish" in subjects
     assert "plan is active" in subjects
     assert "Payment could not be completed" in subjects
+
+
+def test_member_lead_search_a_to_z_flow(db, monkeypatch):
+    monkeypatch.setattr("app.worker.poll_once", lambda: None)
+    member, org, membership = _setup_workspace(
+        db, user_role=Role.team_member, org_role=OrgRole.member
+    )
+    seed_search = Search(org_id=org.id, user_id=member.id, query="Seeded Mumbai fintech")
+    other_search = Search(org_id=org.id, user_id=member.id, query="Other Delhi SaaS")
+    db.add_all([seed_search, other_search])
+    db.flush()
+    done_job = Job(
+        org_id=org.id,
+        search_id=seed_search.id,
+        type="search",
+        status=JobStatus.done,
+        result_summary={"target_count": 5, "collected": 4, "deduplicated": 2, "delivered": 1, "credits_used": 1},
+    )
+    db.add(done_job)
+    lead_a = Lead(
+        org_id=org.id, search_id=seed_search.id, name="Karan Rao", title="Founder",
+        company="PayPulse", email="karan@paypulse.test", score=88, tier="hot", source="serper", status="new",
+    )
+    lead_b = Lead(
+        org_id=org.id, search_id=other_search.id, name="Neha Jain", title="CTO",
+        company="CloudDesk", email="neha@clouddesk.test", score=72, tier="warm", source="apollo", status="new",
+    )
+    db.add_all([lead_a, lead_b])
+    db.commit()
+
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[require_user] = lambda: member
+    app.dependency_overrides[current_membership] = lambda: membership
+    app.dependency_overrides[current_org_id] = lambda: org.id
+    try:
+        with TestClient(app) as client:
+            page = client.get("/searches")
+            assert page.status_code == 200
+            assert "Guided ICP Filters" in page.text
+            assert "All team" in page.text and "My searches" in page.text
+
+            filtered = client.get("/searches?q=Mumbai&scope=mine&status=done")
+            assert filtered.status_code == 200
+            assert "Seeded Mumbai fintech" in filtered.text
+            assert "Other Delhi SaaS" not in filtered.text
+
+            # Submit using guided filters without manual textarea text
+            created = client.post(
+                "/searches",
+                data={
+                    "query": "",
+                    "role": "CTO",
+                    "location": "Pune",
+                    "industry": "Fintech",
+                    "company_size": "11-50",
+                    "target_count": "5",
+                },
+                follow_redirects=False,
+            )
+            assert created.status_code == 303
+            job_loc = created.headers["location"]
+            assert job_loc.startswith("/jobs/")
+
+            job_view = client.get(job_loc)
+            assert job_view.status_code == 200
+            assert "CTO in Fintech companies (11-50 employees) located in Pune" in job_view.text
+
+            cancel_resp = client.post(f"{job_loc}/cancel", follow_redirects=False)
+            assert cancel_resp.status_code == 303
+
+            # Inspect completed job status preview + scoped /leads + CSV export
+            done_status = client.get(f"/jobs/{done_job.id}/status")
+            assert done_status.status_code == 200
+            assert "Leads delivered" in done_status.text
+            assert "Karan Rao" in done_status.text
+
+            scoped_leads = client.get(f"/leads?search_id={seed_search.id}")
+            assert scoped_leads.status_code == 200
+            assert "Karan Rao" in scoped_leads.text
+            assert "Neha Jain" not in scoped_leads.text
+
+            csv_resp = client.get(f"/leads/export?fmt=csv&search_id={seed_search.id}")
+            assert csv_resp.status_code == 200
+            assert "karan@paypulse.test" in csv_resp.text
+            assert "neha@clouddesk.test" not in csv_resp.text
+
+            rerun = client.post(f"/searches/{seed_search.id}/rerun", data={"target_count": "5"}, follow_redirects=False)
+            assert rerun.status_code == 303
+            assert rerun.headers["location"].startswith("/jobs/")
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_admin_lead_search_and_job_inspector_a_to_z(db, monkeypatch):
+    monkeypatch.setattr("app.worker.poll_once", lambda: None)
+    admin_user, org, _ = _setup_workspace(
+        db, user_role=Role.system_owner, org_role=OrgRole.owner
+    )
+    seed_search = Search(org_id=org.id, user_id=admin_user.id, query="Enterprise FinOps buyers")
+    db.add(seed_search)
+    db.flush()
+    done_job = Job(
+        org_id=org.id,
+        search_id=seed_search.id,
+        type="admin_test",
+        status=JobStatus.done,
+        result_summary={"target_count": 5, "collected": 3, "deduplicated": 2, "delivered": 1, "credits_used": 0, "admin_test": True},
+    )
+    db.add(done_job)
+    lead = Lead(
+        org_id=org.id, search_id=seed_search.id, name="Vikram Seth", title="VP Finance",
+        company="FinScale", email="vikram@finscale.test", score=92, tier="hot", source="tavily", status="new",
+    )
+    db.add(lead)
+    db.commit()
+
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[require_admin] = lambda: admin_user
+    try:
+        with TestClient(app) as client:
+            ls_page = client.get("/admin/lead-search")
+            assert ls_page.status_code == 200
+            assert "PLATFORM SEARCH CONSOLE" in ls_page.text
+            assert "Vikram Seth" in ls_page.text
+            assert "/admin/lead-search" in ls_page.text
+
+            filtered_ls = client.get(f"/admin/lead-search?q=FinScale&org_id={org.id}&tier=hot")
+            assert filtered_ls.status_code == 200
+            assert "Vikram Seth" in filtered_ls.text
+
+            run_resp = client.post(
+                "/admin/lead-search/run",
+                data={
+                    "org_id": str(org.id),
+                    "role": "Head of Growth",
+                    "location": "Bengaluru",
+                    "industry": "SaaS",
+                    "target_count": "10",
+                    "admin_test": "on",
+                },
+                follow_redirects=False,
+            )
+            assert run_resp.status_code == 303
+            admin_job_loc = run_resp.headers["location"]
+            assert admin_job_loc.startswith("/admin/jobs/")
+
+            detail = client.get(admin_job_loc)
+            assert detail.status_code == 200
+            assert "ADMIN TEST RUN" in detail.text
+
+            done_detail = client.get(f"/admin/jobs/{done_job.id}/status")
+            assert done_detail.status_code == 200
+            assert "Vikram Seth" in done_detail.text
+
+            jobs_search = client.get(f"/admin/jobs?q=FinOps&org_id={org.id}")
+            assert jobs_search.status_code == 200
+            assert f"#{done_job.id}" in jobs_search.text
+
+            exp = client.get("/admin/lead-search/export?fmt=csv&q=FinScale")
+            assert exp.status_code == 200
+            assert "vikram@finscale.test" in exp.text
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_worker_admin_test_flag_no_longer_bypasses_billing(db, monkeypatch):
+    from sqlalchemy.orm import sessionmaker
+    from app import worker
+    from app.services.wallet import get_credits
+
+    admin_user, org, _ = _setup_workspace(
+        db, user_role=Role.system_owner, org_role=OrgRole.owner
+    )
+    # Give the workspace credits: the legacy admin_test flag must not grant a
+    # free pass over the normal reserve/refund accounting.
+    db.add(CreditLedger(org_id=org.id, delta=10, reason="topup"))
+    search = Search(org_id=org.id, user_id=admin_user.id, query="Admin test fintech")
+    db.add(search)
+    db.flush()
+    job = Job(
+        org_id=org.id,
+        search_id=search.id,
+        type="admin_test",
+        status=JobStatus.running,
+        result_summary={"target_count": 3, "admin_test": True},
+    )
+    db.add(job)
+    db.commit()
+    starting_credits = get_credits(org.id, db)
+
+    async def fake_execute(org_id, search, plan_features, target, providers=None, llm_provider=None, db=None):
+        return (
+            [{
+                "name": "Meera Nair",
+                "title": "CEO",
+                "company": "FinNova",
+                "domain": "finnova.test",
+                "email": "meera@finnova.test",
+                "source": "public",
+                "score": 85,
+                "tier": "hot",
+            }],
+            {"target_count": target, "collected": 1, "deduplicated": 1},
+        )
+
+    monkeypatch.setattr(worker, "SessionLocal", sessionmaker(bind=db.get_bind(), autoflush=False, autocommit=False, future=True))
+    monkeypatch.setattr("app.services.email.send_email", lambda *a, **kw: True)
+    monkeypatch.setattr(worker, "_execute_job", fake_execute)
+    worker.process_job(job.id)
+
+    db.expire_all()
+    refreshed = db.get(Job, job.id)
+    assert refreshed.status == JobStatus.done
+    assert refreshed.result_summary["delivered"] == 1
+    # 3 reserved, 1 delivered, 2 refunded -> 1 net credit consumed.
+    assert refreshed.result_summary["credits_used"] == 1
+    assert get_credits(org.id, db) == starting_credits - 1
+    # Legacy flag no longer survives into the final billing summary.
+    assert not refreshed.result_summary.get("admin_test")

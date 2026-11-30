@@ -200,15 +200,29 @@
   <p style="margin:8px 0 0;font-size:14px;color:var(--mut);line-height:1.5;">Describe who you sell to. LeadForge plans, searches, dedupes, enriches and scores leads.</p>
 
   <form method="post" action="/searches" id="new-search-form" onsubmit="return lfValidateNewSearch(event)">
-    <div style="margin-top:20px;">
+    <div class="lf-pill-row" style="margin-top:14px;">
+      <span class="lf-pill-label">Examples:</span>
+      <button type="button" class="lf-pill" onclick="lfPickModalQuery('Fintech founders in Mumbai who need automated reporting')">Fintech founders</button>
+      <button type="button" class="lf-pill" onclick="lfPickModalQuery('B2B SaaS VP of Sales in Bengaluru')">SaaS VP Sales</button>
+      <button type="button" class="lf-pill" onclick="lfPickModalQuery('Healthcare clinic directors in Delhi NCR')">Healthcare directors</button>
+    </div>
+
+    <div style="margin-top:14px;">
       <label for="modal-search-q" style="font-size:13px;font-weight:700;color:var(--fg);">Search query <span style="color:var(--acc);">*</span></label>
       <textarea id="modal-search-q" name="query" required rows="3" placeholder="e.g. India fintech startups whose founders do manual reporting, 20 leads"
         class="lf-in" style="margin-top:6px;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;line-height:1.5;resize:vertical;font-family:inherit;"></textarea>
     </div>
 
     <div style="margin-top:16px;display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;">
-      <div style="flex:1 1 160px;">
-        <label for="modal-search-tc" style="font-size:13px;font-weight:700;color:var(--fg);">Target count</label>
+      <div style="flex:1 1 180px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <label for="modal-search-tc" style="font-size:13px;font-weight:700;color:var(--fg);">Target count</label>
+          <div style="display:flex;gap:4px;">
+            {% for preset in [10, 25, 50, 100] %}
+            <button type="button" class="lf-pill" style="padding:2px 8px;font-size:11px;min-height:24px;" onclick="lfSetModalTarget({{ preset }})">{{ preset }}</button>
+            {% endfor %}
+          </div>
+        </div>
         <input id="modal-search-tc" name="target_count" type="number" min="1" max="500" value="10" oninput="lfUpdateModalReserved(this.value)"
           class="lf-in" style="margin-top:6px;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
       </div>
@@ -226,15 +240,26 @@
       {% endif %}
     </div>
 
-    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:24px;">
-      <button type="button" class="lf-btn lf-ghost" onclick="lfCloseModal()" style="padding:11px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:14px;min-height:44px;">Cancel</button>
-      <button type="submit" id="modal-submit-btn" class="lf-btn lf-primary-btn" style="padding:11px 22px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">Start search</button>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-top:22px;">
+      <a href="/searches" class="lf-link" style="font-size:12px;font-weight:700;color:var(--acc2);">Open guided Search Studio &rarr;</a>
+      <div style="display:flex;gap:10px;">
+        <button type="button" class="lf-btn lf-ghost" onclick="lfCloseModal()" style="padding:11px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:14px;min-height:44px;">Cancel</button>
+        <button type="submit" id="modal-submit-btn" class="lf-btn lf-primary-btn" style="padding:11px 22px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">Start search</button>
+      </div>
     </div>
   </form>
 </div>
 
 <script>
   var lfCurrentCredits = {{ credit_bal }};
+  window.lfPickModalQuery = function(txt) {
+    var q = document.querySelector('#lf-modal-body #modal-search-q');
+    if (q) { q.value = txt; q.focus(); }
+  };
+  window.lfSetModalTarget = function(val) {
+    var tc = document.querySelector('#lf-modal-body #modal-search-tc');
+    if (tc) { tc.value = val; lfUpdateModalReserved(val); }
+  };
   window.lfOpenSearchModal = function() {
     lfOpenModal('new-search-modal-template');
     var defaultTarget = lfCurrentCredits > 0 ? Math.min(10, lfCurrentCredits) : 10;

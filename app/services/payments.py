@@ -24,9 +24,10 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import (
-    CreditLedger, Organization, Payment, Plan, Subscription, SubStatus, User, WebhookEvent,
+    CreditLedger, CreditPackage, Invoice, Organization, Payment, Plan, Subscription, SubStatus, User,
+    WebhookEvent,
 )
-from app.services import wallet
+from app.services import billing_state, wallet
 from app.services.notifications import send_notification
 from app.services.provider_vault import resolve_billing_provider
 
@@ -241,6 +242,228 @@ def _stripe_auth(config: BillingConfig) -> tuple[str, str]:
     return (config.key_secret or "", "")
 
 
+def _format_money(amount_major: int, currency: str) -> str:
+    symbol = "$" if (currency or "").upper() == "USD" else "₹"
+    return f"{symbol}{int(amount_major or 0):,}"
+
+
+def _plan_price(plan: Plan, interval: str) -> tuple[int, str]:
+    """Return (major units, currency) for the requested billing interval."""
+    if interval == "year" and int(plan.price_usd_annual or 0) > 0:
+        return int(plan.price_usd_annual), "USD"
+    if interval == "month" and int(plan.price_usd_monthly or 0) > 0:
+        return int(plan.price_usd_monthly), "USD"
+    if int(plan.price_usd_monthly or 0) > 0:
+        return int(plan.price_usd_monthly), "USD"
+    return int(plan.price_inr or 0), "INR"
+
+
+def _checkout_base() -> str:
+    return settings.BASE_URL.rstrip("/")
+
+
+def create_subscription_checkout(
+    db: Session,
+    org_id: int,
+    plan: Plan,
+    *,
+    interval: str = "month",
+    provider_key: str = "stripe",
+) -> Payment:
+    """Create a Stripe subscription Checkout Session with Stripe Tax enabled."""
+    config = require_billing_config(db, provider_key=provider_key)
+    if config.provider != "stripe":
+        raise PaymentError("Subscription billing is available through Stripe only.")
+    interval = "year" if interval == "year" else "month"
+    price_id = plan.stripe_price_annual_id if interval == "year" else plan.stripe_price_monthly_id
+    amount, currency = _plan_price(plan, interval)
+    reference = f"lf_sub_{org_id}_{plan.code}_{interval}_{uuid.uuid4().hex[:10]}"
+    payload: dict[str, Any] = {
+        "mode": "subscription",
+        "client_reference_id": str(org_id),
+        "success_url": f"{_checkout_base()}/billing/checkout/stripe?session_id={{CHECKOUT_SESSION_ID}}",
+        "cancel_url": f"{_checkout_base()}/billing/portal",
+        "automatic_tax[enabled]": "true",
+        "metadata[org_id]": str(org_id),
+        "metadata[plan_code]": plan.code,
+        "metadata[purpose]": "subscription",
+        "metadata[billing_interval]": interval,
+        "metadata[credits]": str(plan.monthly_credits),
+        "metadata[reference]": reference,
+        "subscription_data[metadata][org_id]": str(org_id),
+        "subscription_data[metadata][plan_code]": plan.code,
+        "subscription_data[metadata][billing_interval]": interval,
+        "subscription_data[metadata][credits]": str(plan.monthly_credits),
+    }
+    if price_id:
+        payload["line_items[0][price]"] = price_id
+        payload["line_items[0][quantity]"] = "1"
+    else:
+        payload.update({
+            "line_items[0][quantity]": "1",
+            "line_items[0][price_data][currency]": currency.lower(),
+            "line_items[0][price_data][unit_amount]": str(int(amount) * 100),
+            "line_items[0][price_data][recurring][interval]": "year" if interval == "year" else "month",
+        })
+        if plan.stripe_product_id:
+            payload["line_items[0][price_data][product]"] = plan.stripe_product_id
+        else:
+            payload["line_items[0][price_data][product_data][name]"] = f"{plan.name} Plan"
+            payload["line_items[0][price_data][product_data][description]"] = (
+                f"{plan.monthly_credits} credits per billing period · {plan.seats} seat(s)"
+            )
+    try:
+        response = httpx.post(
+            f"{config.base_url}/checkout/sessions",
+            auth=_stripe_auth(config),
+            data=payload,
+            headers={
+                "User-Agent": "LeadForge/1.0",
+                "Idempotency-Key": f"lf_sub_session_{uuid.uuid4().hex}",
+            },
+            timeout=15,
+        )
+        response.raise_for_status()
+        data = response.json()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("stripe subscription checkout failed: %s", exc)
+        raise PaymentError("Stripe could not start subscription checkout. No charge was made.") from exc
+
+    session_id = str(data.get("id") or "").strip()
+    checkout_url = str(data.get("url") or "").strip()
+    if not session_id or not checkout_url:
+        raise PaymentError("Stripe returned an invalid checkout session; no charge was made.")
+    payment = Payment(
+        org_id=org_id,
+        plan_id=plan.id,
+        provider="stripe",
+        provider_order_id=session_id,
+        checkout_url=checkout_url,
+        status="created",
+        amount_inr=amount,
+        currency=currency,
+        credits=int(plan.monthly_credits or 0),
+        idempotency_key=f"session:{session_id}",
+        billing_reason="subscription_create",
+        billing_interval=interval,
+    )
+    db.add(payment)
+    db.commit()
+    db.refresh(payment)
+    return payment
+
+
+def create_credit_pack_checkout(
+    db: Session,
+    org_id: int,
+    package: CreditPackage,
+    *,
+    provider_key: str = "stripe",
+) -> Payment:
+    """Create a hosted checkout for a one-time credit pack; never changes plan state."""
+    config = require_billing_config(db, provider_key=provider_key)
+    reference = f"lf_pack_{org_id}_{package.code}_{uuid.uuid4().hex[:10]}"
+    common = {
+        "metadata[org_id]": str(org_id),
+        "metadata[purpose]": "credit_pack",
+        "metadata[package_code]": package.code,
+        "metadata[package_id]": str(package.id),
+        "metadata[credits]": str(package.credits),
+        "metadata[reference]": reference,
+    }
+    if config.provider == "razorpay":
+        amount = int(package.price_inr or 0)
+        if amount <= 0:
+            amount = int(package.price_usd or 0)
+        payload = {
+            "amount": amount * 100,
+            "currency": "INR",
+            "receipt": reference,
+            "notes": {k.replace("metadata[", "").replace("]", ""): v for k, v in common.items()},
+        }
+        endpoint = f"{config.base_url}/orders"
+    else:
+        amount = int(package.price_usd or package.price_inr or 0)
+        payload = {
+            "mode": "payment",
+            "client_reference_id": str(org_id),
+            "success_url": f"{_checkout_base()}/billing/checkout/stripe?session_id={{CHECKOUT_SESSION_ID}}",
+            "cancel_url": f"{_checkout_base()}/billing/portal",
+            "automatic_tax[enabled]": "true",
+            "line_items[0][quantity]": "1",
+            **common,
+        }
+        if package.stripe_price_id:
+            payload["line_items[0][price]"] = package.stripe_price_id
+        else:
+            payload["line_items[0][price_data][currency]"] = "usd"
+            payload["line_items[0][price_data][unit_amount]"] = str(amount * 100)
+            payload["line_items[0][price_data][product_data][name]"] = f"{package.name} Credit Pack"
+        endpoint = f"{config.base_url}/checkout/sessions"
+    try:
+        response = httpx.post(
+            endpoint,
+            auth=(config.key_id or "", config.key_secret or "") if config.provider == "razorpay" else _stripe_auth(config),
+            json=payload if config.provider == "razorpay" else None,
+            data=payload if config.provider == "stripe" else None,
+            headers={"User-Agent": "LeadForge/1.0", "Idempotency-Key": f"lf_pack_{uuid.uuid4().hex}"},
+            timeout=15,
+        )
+        response.raise_for_status()
+        data = response.json()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("credit pack checkout failed: %s", exc)
+        raise PaymentError("The payment provider could not start credit-pack checkout. No charge was made.") from exc
+
+    provider_id = str(data.get("id") or "").strip()
+    if not provider_id:
+        raise PaymentError("The payment provider returned an invalid checkout session.")
+    payment = Payment(
+        org_id=org_id,
+        package_id=package.id,
+        provider=config.provider,
+        provider_order_id=provider_id,
+        checkout_url=str(data.get("url") or "") or None,
+        status="created",
+        amount_inr=amount,
+        currency="INR" if config.provider == "razorpay" else "USD",
+        credits=int(package.credits or 0),
+        idempotency_key=f"session:{provider_id}",
+        billing_reason="credit_pack",
+    )
+    db.add(payment)
+    db.commit()
+    db.refresh(payment)
+    return payment
+
+
+def create_billing_portal_session(db: Session, org_id: int) -> str:
+    """Return a Stripe Customer Portal URL for self-serve plan management."""
+    config = require_billing_config(db, provider_key="stripe")
+    sub = billing_state.current_subscription(db, org_id)
+    if not sub or not sub.stripe_customer_id:
+        raise PaymentError("Billing portal is not available until a Stripe subscription has been created.")
+    try:
+        response = httpx.post(
+            f"{config.base_url}/billing_portal/sessions",
+            auth=_stripe_auth(config),
+            data={
+                "customer": sub.stripe_customer_id,
+                "return_url": f"{_checkout_base()}/billing/portal",
+            },
+            headers={"User-Agent": "LeadForge/1.0", "Idempotency-Key": f"lf_portal_{uuid.uuid4().hex}"},
+            timeout=15,
+        )
+        response.raise_for_status()
+        url = str(response.json().get("url") or "").strip()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("stripe portal session failed: %s", exc)
+        raise PaymentError("Stripe could not open the billing portal. Please try again.") from exc
+    if not url:
+        raise PaymentError("Stripe returned an invalid billing portal session.")
+    return url
+
+
 def _create_stripe_checkout(
     db: Session,
     org_id: int,
@@ -349,18 +572,17 @@ def _activate_subscription_for_payment(db: Session, payment: Payment) -> None:
         .first()
     )
     period_end = datetime.now(timezone.utc) + timedelta(days=30)
-    if sub:
-        sub.plan_id = payment.plan_id
-        sub.status = SubStatus.active
-        sub.current_period_end = period_end
-    else:
-        db.add(Subscription(
+    if not sub:
+        sub = Subscription(
             org_id=payment.org_id,
             plan_id=payment.plan_id,
-            status=SubStatus.active,
-            current_period_end=period_end,
-        ))
-    db.commit()
+            status=SubStatus.trialing,
+        )
+        db.add(sub)
+        db.flush()
+    sub.plan_id = payment.plan_id
+    sub.current_period_end = sub.current_period_end or period_end
+    billing_state.transition(db, sub, SubStatus.active, reason="payment activated plan")
 
 
 def complete_stripe_session(
@@ -389,6 +611,34 @@ def complete_stripe_session(
     return payment
 
 
+def complete_subscription_checkout_session(
+    db: Session, session: dict[str, Any], *, event_id: str | None = None
+) -> Payment | None:
+    """Link a subscription Checkout Session; credits arrive on the first paid invoice."""
+    payment = _find_stripe_payment(db, session)
+    if not payment:
+        return None
+    customer = session.get("customer")
+    if isinstance(customer, dict):
+        customer = customer.get("id")
+    subscription = session.get("subscription")
+    if isinstance(subscription, dict):
+        subscription = subscription.get("id")
+    if customer:
+        billing_state.bind_customer(db, payment.org_id, str(customer))
+    if subscription:
+        payment.stripe_subscription_id = str(subscription)
+        sub = billing_state.current_subscription(db, payment.org_id)
+        if sub:
+            sub.stripe_subscription_id = str(subscription)
+    payment.webhook_event_id = event_id or payment.webhook_event_id
+    payment.status = "captured" if str(session.get("payment_status") or "") == "paid" else "created"
+    payment.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(payment)
+    return payment
+
+
 def confirm_stripe_checkout(db: Session, session_id: str, *, org_id: int | None = None) -> Payment:
     """Verify a returned Checkout Session with Stripe before granting credits."""
     config = require_billing_config(db, provider_key="stripe")
@@ -410,6 +660,11 @@ def confirm_stripe_checkout(db: Session, session_id: str, *, org_id: int | None 
     reference = session.get("client_reference_id") or (session.get("metadata") or {}).get("org_id")
     if org_id and str(reference or "") != str(org_id):
         raise PaymentError("This checkout belongs to another organization. No credits were added.")
+    if str(session.get("mode") or "") == "subscription":
+        payment = complete_subscription_checkout_session(db, session)
+        if not payment:
+            raise PaymentError("This subscription checkout could not be verified.")
+        return payment
     payment = complete_stripe_session(db, session)
     if not payment:
         raise PaymentError("This checkout was not paid. No credits were added.")
@@ -522,7 +777,7 @@ def _send_receipt(db: Session, payment: Payment) -> None:
             "payment_receipt",
             owner.email,
             {
-                "amount": f"₹{payment.amount_inr:,}",
+                "amount": _format_money(payment.amount_inr, payment.currency),
                 "plan_name": plan.name if plan else "Subscription plan",
                 "credits": payment.credits,
                 "gateway": (payment.provider or "gateway").title(),
@@ -545,7 +800,7 @@ def _send_payment_failed(db: Session, payment: Payment) -> None:
             "payment_failed",
             owner.email,
             {
-                "amount": f"₹{payment.amount_inr:,}",
+                "amount": _format_money(payment.amount_inr, payment.currency),
                 "plan_name": plan.name if plan else "Subscription plan",
                 "gateway": (payment.provider or "gateway").title(),
                 "reason": payment.error or "Payment could not be completed.",
@@ -690,6 +945,214 @@ def ingest_webhook(
     return {"status": result, "event_id": resolved_event_id or ""}
 
 
+def _tax_transaction_id(entity: dict[str, Any]) -> str | None:
+    tax = entity.get("tax")
+    if isinstance(tax, dict) and tax.get("transaction_id"):
+        return str(tax["transaction_id"])
+    metadata = entity.get("metadata") or {}
+    return str(metadata.get("tax_transaction_id") or "") or None
+
+
+def _invoice_payment(db: Session, entity: dict[str, Any], *, event_id: str | None) -> Payment | None:
+    """Find or create the local payment represented by a Stripe invoice."""
+    invoice_id = str(entity.get("id") or "")
+    intent = entity.get("payment_intent")
+    if isinstance(intent, dict):
+        intent = intent.get("id")
+    payment = db.query(Payment).filter(Payment.invoice_id == invoice_id).first()
+    if not payment and intent:
+        payment = db.query(Payment).filter(Payment.provider_payment_id == str(intent)).first()
+    if payment:
+        return payment
+    sub = billing_state.find_subscription_by_invoice(db, entity)
+    if not sub:
+        return None
+    plan = db.get(Plan, sub.plan_id) if sub.plan_id else None
+    payment = Payment(
+        org_id=sub.org_id,
+        plan_id=sub.plan_id if plan else None,
+        provider="stripe",
+        provider_payment_id=str(intent or invoice_id),
+        provider_order_id=str(intent or invoice_id),
+        status="created",
+        amount_inr=int(entity.get("amount_paid") or entity.get("amount_due") or 0) // 100,
+        currency=str(entity.get("currency") or "usd").upper(),
+        credits=int(plan.monthly_credits or 0) if plan else 0,
+        idempotency_key=f"invoice:{invoice_id}",
+        webhook_event_id=event_id,
+        invoice_id=invoice_id,
+        billing_reason=str(entity.get("billing_reason") or ""),
+        stripe_subscription_id=sub.stripe_subscription_id,
+    )
+    db.add(payment)
+    db.flush()
+    return payment
+
+
+def _record_invoice(
+    db: Session, entity: dict[str, Any], payment: Payment, *, status: str
+) -> Invoice:
+    invoice_id = str(entity.get("id") or "")
+    row = db.query(Invoice).filter(
+        Invoice.provider == "stripe", Invoice.provider_invoice_id == invoice_id
+    ).first()
+    if not row:
+        row = Invoice(
+            org_id=payment.org_id,
+            payment_id=payment.id,
+            provider="stripe",
+            provider_invoice_id=invoice_id,
+        )
+        db.add(row)
+    row.payment_id = payment.id
+    row.number = str(entity.get("number") or "") or None
+    row.status = status
+    row.currency = str(entity.get("currency") or "usd").upper()
+    row.total_minor = int(entity.get("amount_paid") or entity.get("amount_due") or 0)
+    row.tax_minor = int(entity.get("tax") or 0) if isinstance(entity.get("tax"), int) else 0
+    row.subtotal_minor = max(0, row.total_minor - row.tax_minor)
+    row.tax_transaction_id = _tax_transaction_id(entity)
+    row.hosted_url = str(entity.get("hosted_invoice_url") or "") or None
+    row.pdf_url = str(entity.get("invoice_pdf") or "") or None
+    db.flush()
+    return row
+
+
+def _handle_invoice_paid(db: Session, entity: dict[str, Any], event_id: str | None) -> str:
+    payment = _invoice_payment(db, entity, event_id=event_id)
+    if not payment:
+        return "ignored"
+    invoice = _record_invoice(db, entity, payment, status="paid")
+    total_minor = int(entity.get("amount_paid") or invoice.total_minor or 0)
+    payment.status = "captured"
+    payment.error = None
+    payment.webhook_event_id = event_id
+    payment.invoice_id = invoice.provider_invoice_id
+    payment.invoice_url = invoice.hosted_url
+    payment.invoice_pdf_url = invoice.pdf_url
+    payment.tax_transaction_id = invoice.tax_transaction_id
+    payment.tax_amount_minor = invoice.tax_minor
+    payment.tax_currency = invoice.currency
+    payment.billing_reason = str(entity.get("billing_reason") or "") or None
+    payment.amount_inr = total_minor // 100
+    payment.currency = invoice.currency
+    if not payment.credits_granted:
+        plan = db.get(Plan, payment.plan_id) if payment.plan_id else None
+        if plan and not payment.credits:
+            payment.credits = int(plan.monthly_credits or 0)
+    db.commit()
+    if not payment.credits_granted:
+        wallet.grant_payment_credits(
+            db, payment, idempotency_key=f"invoice:{invoice.provider_invoice_id}"
+        )
+    sub = billing_state.find_subscription_by_invoice(db, entity)
+    if sub:
+        billing_state.transition(
+            db, sub, SubStatus.active, reason="invoice paid", event_id=event_id, notify=False
+        )
+    _send_receipt(db, payment)
+    return "invoice_paid"
+
+
+def _handle_invoice_failed(db: Session, entity: dict[str, Any], event_id: str | None) -> str:
+    payment = _invoice_payment(db, entity, event_id=event_id)
+    if not payment:
+        return "ignored"
+    invoice = _record_invoice(db, entity, payment, status="failed")
+    payment.status = "failed"
+    payment.error = "Invoice payment failed; subscription is in grace period."
+    payment.webhook_event_id = event_id
+    payment.invoice_id = invoice.provider_invoice_id
+    db.commit()
+    sub = billing_state.find_subscription_by_invoice(db, entity)
+    if sub:
+        billing_state.transition(
+            db, sub, SubStatus.past_due, reason="invoice payment failed", event_id=event_id, notify=False
+        )
+        billing_state.add_dunning_stage(db, sub, event_id=event_id)
+    _send_payment_failed(db, payment)
+    return "invoice_failed"
+
+
+def _handle_invoice_action_required(db: Session, entity: dict[str, Any], event_id: str | None) -> str:
+    """A payment needs customer action (e.g. 3DS); keep access in grace and prompt them."""
+    payment = _invoice_payment(db, entity, event_id=event_id)
+    if not payment:
+        return "ignored"
+    invoice = _record_invoice(db, entity, payment, status="action_required")
+    payment.status = "requires_action"
+    payment.error = "Payment requires customer action."
+    payment.webhook_event_id = event_id
+    payment.invoice_id = invoice.provider_invoice_id
+    db.commit()
+    sub = billing_state.find_subscription_by_invoice(db, entity)
+    if sub:
+        if billing_state.transition(
+            db, sub, SubStatus.past_due, reason="payment action required", event_id=event_id, notify=False
+        ):
+            billing_state.add_dunning_stage(db, sub, event_id=event_id)
+        else:
+            billing_state.add_dunning_stage(db, sub, event_id=f"action:{event_id or invoice.provider_invoice_id}")
+    try:
+        send_notification(
+            "payment_action_required",
+            _owner_email(db, payment.org_id),
+            {
+                "workspace_name": _workspace_name(db, payment.org_id),
+                "billing_url": f"{settings.BASE_URL.rstrip('/')}/billing/portal",
+                "invoice_url": invoice.hosted_url or "",
+            },
+            db,
+        )
+    except Exception:  # noqa: BLE001 - notification must never break billing
+        pass
+    return "invoice_action_required"
+
+
+def _owner_email(db: Session, org_id: int) -> str:
+    org = db.get(Organization, org_id)
+    if not org:
+        return ""
+    owner = db.get(User, org.owner_id)
+    return owner.email if owner else ""
+
+
+def _workspace_name(db: Session, org_id: int) -> str:
+    org = db.get(Organization, org_id)
+    return org.name if org else "LeadForge workspace"
+
+
+def _rollback_refunded_subscription(db: Session, payment: Payment) -> None:
+    """Revoke recurring access only when a refunded invoice was the last payment."""
+    if not payment.stripe_subscription_id and str(payment.billing_reason or "") not in {
+        "subscription_create", "subscription_cycle", "subscription_update",
+    }:
+        return  # legacy one-time purchase: credits are reversed, plan is untouched
+    later = None
+    if payment.stripe_subscription_id:
+        later = (
+            db.query(Payment)
+            .filter(
+                Payment.org_id == payment.org_id,
+                Payment.stripe_subscription_id == payment.stripe_subscription_id,
+                Payment.status.in_(tuple(SUCCESS_STATUSES)),
+                Payment.id != payment.id,
+                Payment.created_at >= (payment.created_at or datetime.now(timezone.utc)),
+            )
+            .first()
+        )
+    if later:
+        return
+    sub = billing_state.current_subscription(db, payment.org_id)
+    if sub and (
+        not payment.stripe_subscription_id
+        or sub.stripe_subscription_id == payment.stripe_subscription_id
+    ):
+        billing_state.transition(
+            db, sub, SubStatus.past_due, reason="refunded subscription payment", notify=True
+        )
+
+
 def ingest_stripe_webhook(
     db: Session,
     payload: dict[str, Any],
@@ -709,10 +1172,29 @@ def ingest_stripe_webhook(
     entity = entity if isinstance(entity, dict) else {}
 
     if name in {"checkout.session.completed", "checkout.session.async_payment_succeeded"}:
-        payment = complete_stripe_session(db, entity, event_id=resolved_event_id)
-        result = "captured" if payment else "ignored"
+        if str(entity.get("mode") or "") == "subscription":
+            payment = complete_subscription_checkout_session(db, entity, event_id=resolved_event_id)
+            result = "linked_subscription" if payment else "ignored"
+        else:
+            payment = complete_stripe_session(db, entity, event_id=resolved_event_id)
+            result = "captured" if payment else "ignored"
     elif name in {"checkout.session.expired", "checkout.session.async_payment_failed"}:
         result = "failed" if mark_stripe_payment_failed(db, entity) else "ignored"
+    elif name in {"customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"}:
+        sub = billing_state.sync_stripe_subscription(db, entity, event_id=resolved_event_id)
+        result = "subscription_sync" if sub else "ignored"
+    elif name == "customer.subscription.trial_will_end":
+        subscription_id = str(entity.get("id") or "")
+        sub = db.query(Subscription).filter(
+            Subscription.stripe_subscription_id == subscription_id
+        ).first() if subscription_id else None
+        result = "trial_will_end" if sub and billing_state.trial_will_end(db, sub) else "ignored"
+    elif name in {"invoice.paid", "invoice.payment_succeeded"}:
+        result = _handle_invoice_paid(db, entity, resolved_event_id)
+    elif name == "invoice.payment_failed":
+        result = _handle_invoice_failed(db, entity, resolved_event_id)
+    elif name == "invoice.payment_action_required":
+        result = _handle_invoice_action_required(db, entity, resolved_event_id)
     elif name.startswith("charge.refund"):
         payment_intent = entity.get("payment_intent")
         if isinstance(payment_intent, dict):
@@ -725,6 +1207,7 @@ def ingest_stripe_webhook(
             wallet.reverse_payment_credits(
                 db, payment, idempotency_key=f"refund:{payment.provider_payment_id or payment.id}"
             )
+            _rollback_refunded_subscription(db, payment)
             result = "refunded"
         else:
             result = "ignored"

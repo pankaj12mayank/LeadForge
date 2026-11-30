@@ -15,6 +15,9 @@ if str(ROOT) not in sys.path:
 os.environ.setdefault("APP_ENV", "dev")
 os.environ.setdefault("SECRET_KEY", "test-secret-key-do-not-use-in-prod-32chars")
 os.environ.setdefault("RAZORPAY_WEBHOOK_SECRET", "whsec_test")
+# The embedded worker is exercised explicitly in tests; a background thread in
+# every TestClient lifespan leaks DB sessions and blocks session teardown.
+os.environ["LF_DISABLE_EMBEDDED_WORKER"] = "1"
 
 import pgserver  # noqa: E402
 

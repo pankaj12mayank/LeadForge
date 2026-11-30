@@ -8,13 +8,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import text
+from sqlalchemy import and_, func, text
 
 from app.db import SessionLocal
-from app.models import Job, JobStatus, Lead, Organization, Plan, Search, Subscription, User
-from app.services import enrich, merge, planner, quota, score, sources
+from app.models import Job, JobStatus, Lead, Organization, Search, User
+from app.services import billing_state, enrich, merge, planner, quota, score, sources
 from app.services.provider_vault import resolve_provider_map
 
 log = logging.getLogger("leadforge.worker")
@@ -24,6 +25,61 @@ STALE_RUNNING_MINUTES = 15
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _cron_field_matches(expr: str, value: int, lo: int, hi: int) -> bool:
+    if expr == "*":
+        return True
+    for part in expr.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        step = 1
+        if "/" in part:
+            part, step_text = part.split("/", 1)
+            step = max(1, int(step_text))
+        if part == "*":
+            start, end = lo, hi
+        elif "-" in part:
+            start_text, end_text = part.split("-", 1)
+            start, end = int(start_text), int(end_text)
+        else:
+            start = end = int(part)
+        if start <= value <= end and (value - start) % step == 0:
+            return True
+    return False
+
+
+def cron_matches(cron: str, when: datetime | None = None) -> bool:
+    """Match all five cron fields (minute hour day-of-month month day-of-week)."""
+    parts = (cron or "").split()
+    if len(parts) != 5:
+        return False
+    when = when or _now()
+    minute, hour, dom, month, dow = parts
+    # Cron day-of-week: 0 and 7 both mean Sunday.
+    dow_value = 0 if when.weekday() == 6 else when.weekday() + 1
+    return (
+        _cron_field_matches(minute, when.minute, 0, 59)
+        and _cron_field_matches(hour, when.hour, 0, 23)
+        and _cron_field_matches(dom, when.day, 1, 31)
+        and _cron_field_matches(month, when.month, 1, 12)
+        and _cron_field_matches(dow, dow_value, 0, 7)
+    )
+
+
+def _touch_lease(db, job: Job, lease_token: str) -> bool:
+    result = db.execute(
+        text(
+            """
+            UPDATE jobs SET heartbeat_at = :now
+            WHERE id = :id AND status = 'running' AND lease_token = :token
+            """
+        ),
+        {"now": _now(), "id": job.id, "token": lease_token},
+    )
+    db.commit()
+    return bool(result.rowcount)
 
 
 def _claim_job(db) -> Job | None:
@@ -42,11 +98,13 @@ def _claim_job(db) -> Job | None:
     if not row:
         return None
     job_id = row[0]
+    lease_token = uuid.uuid4().hex
     db.execute(
         text(
-            "UPDATE jobs SET status = 'running', locked_at = :now, attempts = attempts + 1 WHERE id = :id"
+            "UPDATE jobs SET status = 'running', locked_at = :now, heartbeat_at = :now, "
+            "lease_token = :token, attempts = attempts + 1 WHERE id = :id"
         ),
-        {"now": _now(), "id": job_id},
+        {"now": _now(), "token": lease_token, "id": job_id},
     )
     db.commit()
     return db.get(Job, job_id)
@@ -58,8 +116,10 @@ def _recover_stale(db) -> int:
         text(
             """
             UPDATE jobs
-            SET status = 'queued', locked_at = NULL
-            WHERE status = 'running' AND locked_at IS NOT NULL AND locked_at < :cutoff
+            SET status = 'queued', locked_at = NULL, lease_token = NULL, heartbeat_at = NULL
+            WHERE status = 'running'
+              AND COALESCE(heartbeat_at, locked_at) IS NOT NULL
+              AND COALESCE(heartbeat_at, locked_at) < :cutoff
             """
         ),
         {"cutoff": cutoff},
@@ -132,7 +192,10 @@ async def _execute_job(org_id, search, plan_features, target, providers=None, ll
         if snap and snap.configured:
             keys[name] = snap.api_key
     delivered = await enrich.enrich_batch(delivered, keys)
-    is_pro = (plan_features or {}).get("code") == "pro"
+    features = plan_features or {}
+    is_pro = features.get("scoring") == "full" or features.get("code") in {
+        "pro", "growth", "scale", "enterprise",
+    }
     delivered = await score.score_leads(
         delivered, is_pro=is_pro, llm_provider=llm_provider, db=db
     )
@@ -143,11 +206,55 @@ async def _execute_job(org_id, search, plan_features, target, providers=None, ll
     }
 
 
+def _normalize_identity(value) -> str | None:
+    if value is None:
+        return None
+    cleaned = str(value).strip().lower()
+    return cleaned or None
+
+
+def _lead_exists_filters(org_id: int, lead: dict):
+    """Build predicates only for identity values actually present on the lead."""
+    filters = [Lead.org_id == org_id]
+    email = _normalize_identity(lead.get("email"))
+    linkedin = _normalize_identity(lead.get("linkedin_url"))
+    if email:
+        filters.append(func.lower(Lead.email) == email)
+    if linkedin:
+        filters.append(func.lower(Lead.linkedin_url) == linkedin)
+    if len(filters) == 1:
+        return None
+    return and_(*filters)
+
+
+def _job_owned(db, job: Job, lease_token: str | None) -> bool:
+    if not lease_token:
+        return False
+    row = db.execute(
+        text(
+            "SELECT 1 FROM jobs WHERE id = :id AND status = 'running' AND lease_token = :token"
+        ),
+        {"id": job.id, "token": lease_token},
+    ).fetchone()
+    return row is not None
+
+
 def process_job(job_id: int) -> None:
     db = SessionLocal()
     try:
         job = db.get(Job, job_id)
         if not job:
+            return
+        lease_token = job.lease_token
+        if not lease_token:
+            # Direct invocations (tests, manual recovery, CLI) have no claimant
+            # yet. Take ownership explicitly instead of trusting a bare job id.
+            lease_token = uuid.uuid4().hex
+            job.lease_token = lease_token
+            job.heartbeat_at = _now()
+            db.commit()
+        if not _job_owned(db, job, lease_token):
+            log.warning("job %s is no longer owned by this worker", job_id)
             return
         search = db.get(Search, job.search_id) if job.search_id else None
         org = db.get(Organization, job.org_id)
@@ -155,23 +262,16 @@ def process_job(job_id: int) -> None:
             _fail_job(db, job, "org not found")
             return
 
-        plan_features = {}
-        plan = None
-        sub = (
-            db.query(Subscription)
-            .filter(Subscription.org_id == org.id)
-            .order_by(Subscription.created_at.desc())
-            .first()
-        )
-        if sub:
-            plan = db.query(Plan).get(sub.plan_id)
-        if plan:
-            plan_features = dict(plan.features or {})
-            plan_features["code"] = plan.code
-        is_pro = plan.code == "pro" if plan else False
+        # One authoritative entitlement view for UI, job creation and workers.
+        entitlement = billing_state.entitlements(org.id, db)
+        plan_features = dict(entitlement["features"])
+        plan_features["code"] = entitlement["plan_code"]
+        is_pro = plan_features.get("scoring") == "full" or plan_features.get("code") in {
+            "pro", "growth", "scale", "enterprise",
+        }
 
-        target = job.result_summary.get("target_count", 10) if job.result_summary else 10
-
+        target = int((job.result_summary or {}).get("target_count", 10) or 10)
+        # Legacy admin_test summaries must never bypass billing or entitlements.
         try:
             quota.reserve_credits(org.id, target, f"job {job.id}", db, job_id=job.id)
         except ValueError as exc:
@@ -179,67 +279,89 @@ def process_job(job_id: int) -> None:
             return
 
         try:
+            _touch_lease(db, job, lease_token)
             provider_map = resolve_provider_map(db)
             delivered, summary = asyncio.run(
                 _execute_job(org.id, search, plan_features, target, provider_map, None, db)
             )
+            _touch_lease(db, job, lease_token)
         except Exception as exc:
             log.exception("job %s execution failed", job.id)
-            job.attempts = (job.attempts or 0) + 1
-            if job.attempts >= 3:
+            db.rollback()
+            job = db.get(Job, job_id)
+            if not job or not _job_owned(db, job, lease_token):
+                return
+            if int(job.attempts or 0) >= 3:
                 _fail_job(db, job, str(exc)[:2000])
                 quota.refund_credits(org.id, target, f"job {job.id} failed", db, job_id=job.id)
             else:
                 job.status = JobStatus.queued
                 job.locked_at = None
-                job.run_after = _now() + timedelta(minutes=2 ** job.attempts)
+                job.lease_token = None
+                job.heartbeat_at = None
+                job.run_after = _now() + timedelta(minutes=2 ** int(job.attempts or 1))
                 db.commit()
             return
 
+        if not _job_owned(db, job, lease_token):
+            db.rollback()
+            return
+
         saved = 0
-        for lead in delivered:
-            exists = (
-                db.query(Lead)
-                .filter(Lead.org_id == org.id)
-                .filter(
-                    (Lead.linkedin_url == lead.get("linkedin_url"))
-                    | (Lead.email == lead.get("email"))
+        try:
+            for lead in delivered:
+                predicates = _lead_exists_filters(org.id, lead)
+                if predicates is not None:
+                    exists = db.query(Lead).filter(predicates).first()
+                    if exists:
+                        continue
+                db.add(
+                    Lead(
+                        org_id=org.id,
+                        search_id=search.id if search else None,
+                        name=lead.get("name"),
+                        title=lead.get("title"),
+                        company=lead.get("company"),
+                        domain=lead.get("domain"),
+                        email=lead.get("email"),
+                        email_status=lead.get("email_status"),
+                        phone=lead.get("phone"),
+                        linkedin_url=lead.get("linkedin_url"),
+                        location=lead.get("location"),
+                        source=lead.get("source"),
+                        score=lead.get("score"),
+                        tier=lead.get("tier"),
+                        pain_point=lead.get("pain_point"),
+                        reason=lead.get("reason"),
+                        opener=lead.get("opener") if is_pro else None,
+                        status="new",
+                        raw=lead.get("raw"),
+                    )
                 )
-                .first()
-            )
-            if exists:
-                continue
-            db.add(
-                Lead(
-                    org_id=org.id,
-                    search_id=search.id if search else None,
-                    name=lead.get("name"),
-                    title=lead.get("title"),
-                    company=lead.get("company"),
-                    domain=lead.get("domain"),
-                    email=lead.get("email"),
-                    email_status=lead.get("email_status"),
-                    phone=lead.get("phone"),
-                    linkedin_url=lead.get("linkedin_url"),
-                    location=lead.get("location"),
-                    source=lead.get("source"),
-                    score=lead.get("score"),
-                    tier=lead.get("tier"),
-                    pain_point=lead.get("pain_point"),
-                    reason=lead.get("reason"),
-                    opener=lead.get("opener") if is_pro else None,
-                    status="new",
-                    raw=lead.get("raw"),
-                )
-            )
-            saved += 1
-        db.commit()
+                db.flush()
+                saved += 1
+        except Exception as exc:
+            log.exception("job %s lead persistence failed", job.id)
+            db.rollback()
+            job = db.get(Job, job_id)
+            if job and _job_owned(db, job, lease_token):
+                _fail_job(db, job, str(exc)[:2000])
+                quota.refund_credits(org.id, target, f"job {job.id} persistence failed", db, job_id=job.id)
+            return
+
+        job = db.get(Job, job_id)
+        if not job or not _job_owned(db, job, lease_token):
+            db.rollback()
+            return
 
         used = target
         unused = max(0, used - saved)
         if unused:
             quota.refund_credits(org.id, unused, f"job {job.id} unused", db, job_id=job.id)
 
+        job.locked_at = None
+        job.lease_token = None
+        job.heartbeat_at = None
         summary["delivered"] = saved
         summary["credits_used"] = used - unused
         _done_job(db, job, summary)
@@ -254,13 +376,7 @@ def enqueue_saved_searches(db) -> int:
     count = 0
     for search in searches:
         cron = search.schedule_cron
-        if not cron:
-            continue
-        parts = cron.split()
-        if len(parts) != 5:
-            continue
-        minute = parts[0]
-        if minute not in ("*", str(now.minute)):
+        if not cron or not cron_matches(cron, now):
             continue
         already = (
             db.query(Job)

@@ -12,9 +12,10 @@ from sqlalchemy.orm import Session
 
 from app.auth.security import hash_password
 from app.config import settings
-from app.db import SessionLocal, engine
+from app.db import SessionLocal
 from app.models import (
-    Base, BlogPost, Membership, OrgRole, Organization, Plan, ProviderConfig, Role, Subscription, SubStatus, User,
+    BlogPost, CreditPackage, Membership, OrgRole, Organization, Plan, ProviderConfig, Role, Subscription,
+    SubStatus, User,
 )
 from app.services.notifications import ensure_notification_defaults
 from app.services.provider_vault import ensure_provider_defaults
@@ -28,7 +29,9 @@ PLANS = [
     {
         "code": "starter",
         "name": "Starter",
-        "price_inr": 999,
+        "price_usd_monthly": 29,
+        "price_usd_annual": 290,
+        "price_inr": 2499,
         "monthly_credits": 50,
         "seats": 1,
         "features": {
@@ -40,9 +43,11 @@ PLANS = [
         },
     },
     {
-        "code": "pro",
-        "name": "Pro",
-        "price_inr": 2999,
+        "code": "growth",
+        "name": "Growth",
+        "price_usd_monthly": 99,
+        "price_usd_annual": 990,
+        "price_inr": 8999,
         "monthly_credits": 300,
         "seats": 5,
         "features": {
@@ -53,20 +58,74 @@ PLANS = [
             "opener": True,
         },
     },
+    {
+        "code": "scale",
+        "name": "Scale",
+        "price_usd_monthly": 249,
+        "price_usd_annual": 2490,
+        "price_inr": 19999,
+        "monthly_credits": 1000,
+        "seats": 20,
+        "features": {
+            "sources": ["apollo", "websearch", "places", "hunter"],
+            "scoring": "full",
+            "saved_searches": True,
+            "api_access": True,
+            "opener": True,
+        },
+    },
+    {
+        "code": "enterprise",
+        "name": "Enterprise",
+        "price_usd_monthly": 0,
+        "price_usd_annual": 0,
+        "price_inr": 0,
+        "monthly_credits": 5000,
+        "seats": 100,
+        "features": {
+            "sources": ["apollo", "websearch", "places", "hunter", "skrapp"],
+            "scoring": "full",
+            "saved_searches": True,
+            "api_access": True,
+            "opener": True,
+        },
+    },
+]
+
+CREDIT_PACKAGES = [
+    {"code": "pack_50", "name": "50 credits", "description": "Small top-up for a focused search sprint.", "credits": 50, "price_usd": 15, "price_inr": 1299, "currency": "USD", "sort_order": 1},
+    {"code": "pack_200", "name": "200 credits", "description": "Most popular top-up for active pipelines.", "credits": 200, "price_usd": 49, "price_inr": 3999, "currency": "USD", "sort_order": 2},
+    {"code": "pack_750", "name": "750 credits", "description": "Bulk top-up for agencies and large teams.", "credits": 750, "price_usd": 149, "price_inr": 11999, "currency": "USD", "sort_order": 3},
 ]
 
 
 def seed_plans(db: Session) -> None:
+    overwrite = os.getenv("LF_OVERWRITE_PLANS", "").strip().lower() in {"1", "true", "yes"}
     for p in PLANS:
         existing = db.query(Plan).filter(Plan.code == p["code"]).first()
         if existing:
+            if settings.is_prod and not overwrite:
+                continue
             existing.name = p["name"]
             existing.price_inr = p["price_inr"]
+            existing.price_usd_monthly = p["price_usd_monthly"]
+            existing.price_usd_annual = p["price_usd_annual"]
             existing.monthly_credits = p["monthly_credits"]
             existing.seats = p["seats"]
             existing.features = p["features"]
         else:
             db.add(Plan(**p))
+
+    for pack in CREDIT_PACKAGES:
+        existing = db.query(CreditPackage).filter(CreditPackage.code == pack["code"]).first()
+        if existing:
+            if settings.is_prod and not overwrite:
+                continue
+            for key, value in pack.items():
+                if key != "code":
+                    setattr(existing, key, value)
+        else:
+            db.add(CreditPackage(**pack))
     db.commit()
 
 
@@ -135,7 +194,10 @@ def seed_demo_tenant(db: Session) -> None:
         else:
             db.add(Membership(org_id=org.id, user_id=user.id, role=role))
 
-    plan = db.query(Plan).filter(Plan.code == "pro").first()
+    plan = (
+        db.query(Plan).filter(Plan.code == "growth").first()
+        or db.query(Plan).filter(Plan.code == "pro").first()
+    )
     if plan and not db.query(Subscription).filter(Subscription.org_id == org.id).first():
         db.add(Subscription(org_id=org.id, plan_id=plan.id, status=SubStatus.active))
     db.commit()
@@ -258,13 +320,16 @@ def seed_system_services(db: Session) -> None:
 
 
 def main() -> None:
-    Base.metadata.create_all(bind=engine)
+    # Schema is owned by Alembic only. Run `alembic upgrade head` first.
     db = SessionLocal()
     try:
         seed_plans(db)
         seed_admin(db)
-        seed_demo_tenant(db)
-        seed_blog(db)
+        if settings.is_prod:
+            print("APP_ENV=prod: demo tenant and sample blog posts are skipped")
+        else:
+            seed_demo_tenant(db)
+            seed_blog(db)
         seed_system_services(db)
     finally:
         db.close()

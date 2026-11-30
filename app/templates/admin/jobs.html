@@ -1,39 +1,78 @@
 {% extends "layouts/admin.html" %}
-{% from "components/macros.html" import pagination %}
+{% from "components/macros.html" import pagination, stat_card %}
 {% set active_page = 'jobs' %}
 {% block title %}Jobs Monitor — LeadForge{% endblock %}
 
 {% block content %}
+{% set js = job_stats if job_stats is defined else {'total': jobs|length, 'queued': 0, 'running': 0, 'done': 0, 'failed': 0} %}
 <div class="lf-view" style="display:flex;flex-direction:column;gap:20px;">
 
-  <div class="lf-card lf-card-static" style="padding:16px 20px;border:1px solid var(--line);border-radius:18px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
-    <div class="lf-filter-pills" role="navigation" aria-label="Filter jobs by status">
-      {% set active_status = status_filter or 'all' %}
-      {% for st_val, st_label in [('all', 'All jobs'), ('queued', 'Queued'), ('running', 'Running'), ('done', 'Done'), ('failed', 'Failed')] %}
-      <a href="/admin/jobs{{ '' if st_val == 'all' else '?status=' ~ st_val }}"
-         hx-get="/admin/jobs{{ '' if st_val == 'all' else '?status=' ~ st_val }}"
-         hx-target="#jobs-table-container" hx-select="#jobs-table-container" hx-push-url="true"
-         class="lf-filter-pill {{ 'is-active' if active_status == st_val else '' }}">
-        {{ st_label }}
-      </a>
-      {% endfor %}
+  <!-- STATS STRIP -->
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;">
+    {{ stat_card("Total jobs", js.total, note="All pipeline runs", points="0,22 18,18 36,16 54,12 72,8 90,6", stroke="var(--acc)") }}
+    {{ stat_card("Queued / Running", js.queued + js.running, note=js.running ~ " running now", points="0,18 18,16 36,18 54,14 72,10 90,8", stroke="var(--acc2)") }}
+    {{ stat_card("Completed", js.done, note="Delivered leads", points="0,26 18,22 36,18 54,14 72,10 90,4", stroke="var(--ok)") }}
+    {{ stat_card("Failed", js.failed, note="Check error details", points="0,14 18,16 36,12 54,18 72,14 90,10", stroke="var(--bad)") }}
+  </div>
+
+  <!-- FILTER, SEARCH & ACTIONS TOOLBAR -->
+  <div class="lf-card lf-card-static" style="padding:16px 20px;border:1px solid var(--line);border-radius:18px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:14px;">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+      <div class="lf-filter-pills" role="navigation" aria-label="Filter jobs by status">
+        {% set active_status = status_filter or 'all' %}
+        {% for st_val, st_label in [('all', 'All jobs'), ('queued', 'Queued'), ('running', 'Running'), ('done', 'Done'), ('failed', 'Failed')] %}
+        <a href="/admin/jobs?status={{ st_val if st_val != 'all' else '' }}{{ '&q=' ~ q|urlencode if q else '' }}{{ '&org_id=' ~ org_id_filter if org_id_filter else '' }}"
+           hx-get="/admin/jobs?status={{ st_val if st_val != 'all' else '' }}{{ '&q=' ~ q|urlencode if q else '' }}{{ '&org_id=' ~ org_id_filter if org_id_filter else '' }}"
+           hx-target="#jobs-table-container" hx-select="#jobs-table-container" hx-push-url="true"
+           class="lf-filter-pill {{ 'is-active' if active_status == st_val else '' }}">
+          {{ st_label }}
+        </a>
+        {% endfor %}
+      </div>
+
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <a href="/admin/lead-search" class="lf-btn lf-primary-btn" style="min-height:38px;padding:8px 14px;font-size:13px;border-radius:10px;">+ Run lead search</a>
+        <form method="post" action="/admin/jobs/clear"
+              data-lf-confirm="Clear completed and failed jobs? This cannot be undone." data-lf-confirm-title="Clear job history" data-lf-confirm-danger="1" style="margin:0;">
+          <input type="hidden" name="scope" value="terminal">
+          <button type="submit" class="lf-btn lf-btn-ghost-danger" style="min-height:38px;padding:8px 14px;font-size:13px;border-radius:10px;">Clear job history</button>
+        </form>
+      </div>
     </div>
 
-    <form method="post" action="/admin/jobs/clear"
-          data-lf-confirm="Clear completed and failed jobs? This cannot be undone." data-lf-confirm-title="Clear job history" data-lf-confirm-danger="1" style="margin:0;">
-      <input type="hidden" name="scope" value="terminal">
-      <button type="submit" class="lf-btn lf-btn-ghost-danger" style="min-height:40px;padding:8px 14px;font-size:13px;">Clear job history</button>
+    <form id="admin-jobs-filter-form" method="get" action="/admin/jobs"
+          hx-get="/admin/jobs" hx-target="#jobs-table-container" hx-select="#jobs-table-container" hx-push-url="true"
+          style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
+      {% if status_filter %}<input type="hidden" name="status" value="{{ status_filter }}">{% endif %}
+      <input type="search" name="q" value="{{ q|default('') }}" placeholder="Search by job #, query, organization, or error…"
+        class="lf-in"
+        hx-get="/admin/jobs" hx-trigger="input changed delay:350ms, search"
+        hx-target="#jobs-table-container" hx-select="#jobs-table-container"
+        hx-push-url="true" hx-include="#admin-jobs-filter-form"
+        style="flex:1 1 240px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font-size:13px;min-height:38px;">
+      {% if all_orgs is defined and all_orgs %}
+      <select name="org_id" aria-label="Filter by organization" class="lf-in" onchange="htmx.trigger('#admin-jobs-filter-form', 'submit')"
+        style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font-size:13px;min-height:38px;">
+        <option value="">All organizations</option>
+        {% for o in all_orgs %}
+        <option value="{{ o.id }}" {{ 'selected' if org_id_filter == o.id else '' }}>{{ o.name }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+      {% if q or org_id_filter or status_filter %}
+      <a href="/admin/jobs" class="lf-btn lf-ghost" style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;font-size:12px;font-weight:700;min-height:38px;color:var(--mut);">Reset</a>
+      {% endif %}
     </form>
   </div>
 
   <div id="jobs-table-container" class="lf-card lf-card-static" style="border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);overflow:hidden;">
     <div style="overflow-x:auto;">
-      <table style="width:100%;min-width:820px;border-collapse:collapse;font-size:14px;">
+      <table style="width:100%;min-width:860px;border-collapse:collapse;font-size:14px;">
         <thead>
           <tr style="text-align:left;color:var(--mut);font-size:12px;letter-spacing:.04em;background:var(--surf2);border-bottom:1px solid var(--line);">
             <th style="padding:14px 20px;">JOB</th>
             <th style="padding:14px 10px;">ORGANIZATION</th>
-            <th style="padding:14px 10px;">LEADS / TARGET</th>
+            <th style="padding:14px 10px;">DELIVERED / TARGET</th>
             <th style="padding:14px 10px;">STATUS</th>
             <th style="padding:14px 10px;">NOTE / ERROR</th>
             <th style="padding:14px 20px 14px 10px;text-align:right;">ACTIONS</th>
@@ -42,31 +81,34 @@
         <tbody>
           {% for j in jobs %}
           {% set status_val = j.status.value if j.status.value is defined else j.status %}
+          {% set l_cnt = lead_counts.get(j.search_id, (j.result_summary or {}).get('delivered', 0)) if (lead_counts is defined and j.search_id) else ((j.result_summary or {}).get('delivered', 0)) %}
           <tr class="lf-row" style="border-top:1px solid var(--line);">
 
-            <!-- Job ID & query -->
             <td style="padding:12px 20px;">
-              <div class="mono" style="font-weight:700;color:var(--fg);">#{{ j.id }}</div>
-              <div style="font-size:12px;color:var(--mut);margin-top:2px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <a href="/admin/jobs/{{ j.id }}" class="mono lf-link" style="font-weight:700;color:var(--acc);">#{{ j.id }}</a>
+                {% if (j.result_summary or {}).get('admin_test') %}
+                <span class="mono" style="font-size:10px;padding:1px 6px;border-radius:6px;background:var(--surf2);border:1px solid var(--line);color:var(--mut);">TEST</span>
+                {% endif %}
+              </div>
+              <div style="font-size:12px;color:var(--mut);margin-top:2px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"
+                   title="{{ j.search.query if j.search else '' }}">
                 {{ j.search.query if j.search else ((j.result_summary.get('query') if j.result_summary and j.result_summary.get('query') else j.type)|capitalize) }}
               </div>
             </td>
 
-            <!-- Organization -->
             <td style="padding:12px 10px;font-weight:600;color:var(--fg);">
               {{ orgs.get(j.org_id, 'Org #' ~ j.org_id) }}
             </td>
 
-            <!-- Leads / Target -->
             <td class="mono" style="padding:12px 10px;color:var(--fg);">
               {% if j.result_summary and j.result_summary.get('target_count') %}
-                {{ j.result_summary.get('collected', 0) }} / {{ j.result_summary.get('target_count') }}
+                <strong>{{ l_cnt }}</strong> / {{ j.result_summary.get('target_count') }}
               {% else %}
                 {{ j.attempts }} attempts
               {% endif %}
             </td>
 
-            <!-- Status -->
             <td style="padding:12px 10px;">
               <span style="display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;background:var(--surf2);border:1px solid var(--line);font-size:13px;font-weight:700;color:var(--fg);">
                 {% if status_val == 'done' %}
@@ -81,7 +123,6 @@
               </span>
             </td>
 
-            <!-- Note / Error -->
             <td style="padding:12px 10px;color:var(--mut);font-size:13px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
               {% if j.error %}
                 <span style="color:var(--bad);" title="{{ j.error }}">{{ j.error }}</span>
@@ -90,12 +131,14 @@
               {% endif %}
             </td>
 
-            <!-- Actions -->
             <td style="padding:12px 20px 12px 10px;text-align:right;white-space:nowrap;">
               <div style="display:inline-flex;align-items:center;gap:8px;">
+                <a href="/admin/jobs/{{ j.id }}" class="lf-btn lf-ghost" style="padding:7px 12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--fg);font-weight:700;font-size:12px;min-height:36px;">
+                  Inspect
+                </a>
                 {% if status_val == 'failed' or status_val == 'queued' %}
                 <form method="post" action="/admin/jobs/{{ j.id }}/retry" style="margin:0;">
-                  <button type="submit" class="lf-btn lf-ghost" style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:13px;min-height:40px;">
+                  <button type="submit" class="lf-btn lf-ghost" style="padding:7px 12px;border:1px solid var(--line);border-radius:9px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:12px;min-height:36px;">
                     Retry
                   </button>
                 </form>
@@ -103,14 +146,10 @@
 
                 {% if status_val == 'running' or status_val == 'queued' %}
                 <form method="post" action="/admin/jobs/{{ j.id }}/cancel" style="margin:0;">
-                  <button type="submit" class="lf-btn lf-btn-ghost-danger" style="padding:8px 12px;border-radius:10px;font-weight:700;font-size:13px;min-height:40px;">
+                  <button type="submit" class="lf-btn lf-btn-ghost-danger" style="padding:7px 12px;border-radius:9px;font-weight:700;font-size:12px;min-height:36px;">
                     Cancel
                   </button>
                 </form>
-                {% endif %}
-
-                {% if status_val == 'done' %}
-                <span class="mono" style="font-size:12px;color:var(--mut);">Completed</span>
                 {% endif %}
               </div>
             </td>

@@ -1,143 +1,175 @@
 {# HTMX Status Polling Fragment for Job #{{ job.id }} #}
-{% set st = job.status|string %}
+{% set st = (job.status.value|default(job.status))|string %}
 {% set is_done = ('done' in st) %}
 {% set is_failed = ('failed' in st) %}
 {% set is_running = ('running' in st) %}
+{% set summary = summary if summary is defined else (job.result_summary or {}) %}
+{% set step_num = step_num if step_num is defined else (6 if is_done else (0 if is_failed else 1)) %}
+{% set deliv_cnt = delivered_count if delivered_count is defined else (summary.delivered or 0) %}
 
-{# Calculate active step from real job state #}
-{% set summary = job.result_summary or {} %}
-{% set step_num = 1 %}
-{% if is_done %}
-  {% set step_num = 6 %}
-{% elif is_running %}
-  {% if summary.deduplicated is defined and summary.deduplicated > 0 %}
-    {% set step_num = 5 %}
-  {% elif summary.collected is defined and summary.collected > 0 %}
-    {% set step_num = 3 %}
-  {% else %}
-    {% set step_num = 2 %}
-  {% endif %}
-{% elif is_failed %}
-  {% set step_num = 0 %}
-{% else %}
-  {% set step_num = 1 %}
-{% endif %}
+<div style="display:flex;flex-direction:column;gap:20px;">
+  <div class="lf-card" style="padding:28px;border:1px solid var(--line);border-radius:22px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;">
+    <!-- Status Header -->
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;border-bottom:1px solid var(--line);padding-bottom:18px;">
+      <div>
+        <div style="font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:0.04em;">Job Execution State</div>
+        <div style="font-size:20px;font-weight:700;color:var(--fg);margin-top:2px;">
+          {% if is_done %}
+            Search Complete
+          {% elif is_failed %}
+            Execution Failed
+          {% elif is_running %}
+            Pipeline Running&hellip;
+          {% else %}
+            Queued for Execution
+          {% endif %}
+        </div>
+      </div>
 
-<div class="lf-card" style="padding:28px;border:1px solid var(--line);border-radius:22px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;">
-  <!-- Status Header -->
-  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;border-bottom:1px solid var(--line);padding-bottom:18px;">
-    <div>
-      <div style="font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:0.04em;">Job Execution State</div>
-      <div style="font-size:20px;font-weight:700;color:var(--fg);margin-top:2px;">
+      <div>
         {% if is_done %}
-          Search Complete
-        {% elif is_failed %}
-          Execution Failed
+          <span class="lf-badge"><span class="dot" style="background:var(--ok);"></span><span style="color:var(--fg);font-weight:700;">Complete</span></span>
         {% elif is_running %}
-          Pipeline Running&hellip;
+          <span class="lf-badge"><span class="dot lf-dot" style="background:var(--acc2);"></span><span style="color:var(--fg);font-weight:700;">Running Step {{ step_num }}/6</span></span>
+        {% elif is_failed %}
+          <span class="lf-badge"><span class="dot" style="background:var(--bad);"></span><span style="color:var(--fg);font-weight:700;">Failed</span></span>
         {% else %}
-          Queued for Execution
+          <span class="lf-badge"><span class="dot" style="background:var(--warn);"></span><span style="color:var(--fg);font-weight:700;">Queued</span></span>
         {% endif %}
       </div>
     </div>
 
-    <div>
-      {% if is_done %}
-        <span class="lf-badge"><span class="dot" style="background:var(--ok);"></span><span style="color:var(--fg);font-weight:700;">Complete</span></span>
-      {% elif is_running %}
-        <span class="lf-badge"><span class="dot lf-dot" style="background:var(--acc2);"></span><span style="color:var(--fg);font-weight:700;">Running Step {{ step_num }}/6</span></span>
-      {% elif is_failed %}
-        <span class="lf-badge"><span class="dot" style="background:var(--bad);"></span><span style="color:var(--fg);font-weight:700;">Failed</span></span>
-      {% else %}
-        <span class="lf-badge"><span class="dot" style="background:var(--warn);"></span><span style="color:var(--fg);font-weight:700;">Queued</span></span>
-      {% endif %}
-    </div>
-  </div>
-
-  <!-- 6-STEP PROGRESS BAR (Planning, Searching, Merging, Enriching, Scoring, Complete) -->
-  {% set step_names = ['Planning', 'Searching', 'Merging', 'Enriching', 'Scoring', 'Complete'] %}
-  <div style="margin-top:28px;">
-    <div class="lf-job-steps">
-      {% for s in step_names %}
-      {% set idx = loop.index %}
-      {% set done_step = (idx < step_num or is_done) %}
-      {% set active_step = (idx == step_num and not is_done and not is_failed) %}
-      <div style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;">
-        <!-- Circle Indicator -->
-        <div style="width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;
-          background:{{ 'var(--ok)' if done_step else 'var(--acc)' if active_step else 'var(--surf2)' }};
-          color:{{ 'var(--okfg)' if done_step else 'var(--accfg)' if active_step else 'var(--mut)' }};
-          border:2px solid {{ 'var(--ok)' if done_step else 'var(--acc)' if active_step else 'var(--line)' }};
-          box-shadow:{{ '0 0 0 4px rgba(200,67,26,0.18)' if active_step else 'none' }};">
-          {% if done_step %}
-            &#10003;
-          {% else %}
-            {{ idx }}
-          {% endif %}
+    <!-- 6-STEP PROGRESS BAR -->
+    {% set step_names = ['Planning', 'Searching', 'Merging', 'Enriching', 'Scoring', 'Complete'] %}
+    <div style="margin-top:24px;">
+      <div class="lf-job-steps">
+        {% for s in step_names %}
+        {% set idx = loop.index %}
+        {% set done_step = (idx < step_num or is_done) %}
+        {% set active_step = (idx == step_num and not is_done and not is_failed) %}
+        <div style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;">
+          <div style="width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;
+            background:{{ 'var(--ok)' if done_step else 'var(--acc)' if active_step else 'var(--surf2)' }};
+            color:{{ 'var(--okfg)' if done_step else 'var(--accfg)' if active_step else 'var(--mut)' }};
+            border:2px solid {{ 'var(--ok)' if done_step else 'var(--acc)' if active_step else 'var(--line)' }};
+            box-shadow:{{ '0 0 0 4px rgba(200,67,26,0.18)' if active_step else 'none' }};">
+            {% if done_step %}&#10003;{% else %}{{ idx }}{% endif %}
+          </div>
+          <span style="font-size:12px;font-weight:{{ '700' if active_step else '600' }};color:{{ 'var(--fg)' if active_step or done_step else 'var(--mut)' }};">
+            {{ s }}
+          </span>
         </div>
-        <!-- Step Label -->
-        <span style="font-size:12px;font-weight:{{ '700' if active_step else '600' }};color:{{ 'var(--fg)' if active_step or done_step else 'var(--mut)' }};">
-          {{ s }}
-        </span>
+        {% endfor %}
       </div>
-      {% endfor %}
+
+      <div style="margin-top:20px;height:10px;border-radius:8px;background:var(--surf2);overflow:hidden;">
+        {% if is_done %}
+        <div style="width:100%;height:100%;background:var(--ok);border-radius:8px;transition:width 0.6s ease;"></div>
+        {% elif is_failed %}
+        <div style="width:{{ (step_num / 6 * 100)|round }}%;height:100%;background:var(--bad);border-radius:8px;"></div>
+        {% else %}
+        <div class="lf-prog" style="width:{{ [((step_num / 6) * 100)|round, 95]|min }}%;height:100%;border-radius:8px;transition:width 0.8s ease;"></div>
+        {% endif %}
+      </div>
     </div>
 
-    <!-- Animated / Completed Progress Strip -->
-    <div style="margin-top:20px;height:10px;border-radius:8px;background:var(--surf2);overflow:hidden;">
-      {% if is_done %}
-      <div style="width:100%;height:100%;background:var(--ok);border-radius:8px;transition:width 0.6s ease;"></div>
-      {% elif is_failed %}
-      <div style="width:{{ (step_num / 6 * 100)|round }}%;height:100%;background:var(--bad);border-radius:8px;"></div>
-      {% else %}
-      <div class="lf-prog" style="width:{{ [((step_num / 6) * 100)|round, 95]|min }}%;height:100%;border-radius:8px;transition:width 0.8s ease;"></div>
-      {% endif %}
+    <!-- Real Metrics Summary Grid -->
+    <div style="margin-top:24px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:14px;">
+      <div style="padding:14px 16px;border-radius:14px;background:var(--surf2);border:1px solid var(--line);">
+        <div style="font-size:12px;color:var(--mut);font-weight:600;">Target leads</div>
+        <div class="mono" style="font-size:22px;font-weight:700;color:var(--fg);margin-top:4px;">{{ summary.target_count or 10 }}</div>
+      </div>
+      <div style="padding:14px 16px;border-radius:14px;background:var(--surf2);border:1px solid var(--line);">
+        <div style="font-size:12px;color:var(--mut);font-weight:600;">Sources collected</div>
+        <div class="mono" style="font-size:22px;font-weight:700;color:var(--fg);margin-top:4px;">{{ summary.collected or 0 }}</div>
+      </div>
+      <div style="padding:14px 16px;border-radius:14px;background:var(--surf2);border:1px solid var(--line);">
+        <div style="font-size:12px;color:var(--mut);font-weight:600;">After deduplication</div>
+        <div class="mono" style="font-size:22px;font-weight:700;color:var(--fg);margin-top:4px;">{{ summary.deduplicated or 0 }}</div>
+      </div>
+      <div style="padding:14px 16px;border-radius:14px;background:var(--surf2);border:1px solid var(--line);">
+        <div style="font-size:12px;color:var(--mut);font-weight:600;">Leads delivered</div>
+        <div class="mono" style="font-size:22px;font-weight:700;color:{{ 'var(--ok)' if is_done else 'var(--fg)' }};margin-top:4px;">{{ deliv_cnt }}</div>
+      </div>
+      <div style="padding:14px 16px;border-radius:14px;background:var(--surf2);border:1px solid var(--line);">
+        <div style="font-size:12px;color:var(--mut);font-weight:600;">Credits used</div>
+        <div class="mono" style="font-size:22px;font-weight:700;color:var(--fg);margin-top:4px;">{{ summary.credits_used if summary.credits_used is defined else 0 }}</div>
+      </div>
     </div>
+
+    <!-- Error display if failed -->
+    {% if is_failed and job.error %}
+    <div style="margin-top:20px;padding:16px;border-radius:14px;background:rgba(180,35,24,0.08);border:1px solid var(--bad);color:var(--bad);font-size:14px;">
+      <div style="font-weight:700;">Job Error:</div>
+      <div style="margin-top:4px;font-family:'JetBrains Mono',monospace;font-size:13px;line-height:1.5;">{{ job.error }}</div>
+      <div style="margin-top:8px;font-size:12px;color:var(--mut);">All reserved credits were automatically refunded to your organization balance.</div>
+    </div>
+    {% endif %}
+
+    <!-- Completion Actions -->
+    {% if is_done %}
+    <div style="margin-top:24px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding-top:20px;border-top:1px solid var(--line);">
+      <div style="display:flex;align-items:center;gap:8px;color:var(--ok);font-size:14px;font-weight:700;">
+        <span>&#10003; All leads deduplicated, enriched and scored.</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        {% if job.search_id %}
+        <a href="/leads/export?fmt=csv&search_id={{ job.search_id }}" class="lf-btn lf-ghost" style="padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-size:13px;font-weight:700;min-height:42px;text-decoration:none;">Export CSV</a>
+        <a href="/leads/export?fmt=xlsx&search_id={{ job.search_id }}" class="lf-btn lf-ghost" style="padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-size:13px;font-weight:700;min-height:42px;text-decoration:none;">Export Excel</a>
+        {% endif %}
+        <a href="/leads{{ '?search_id=' ~ job.search_id if job.search_id else '' }}" class="lf-btn" style="padding:10px 22px;border:0;border-radius:10px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:42px;text-decoration:none;">
+          View delivered leads &rarr;
+        </a>
+      </div>
+    </div>
+    {% endif %}
   </div>
 
-  <!-- Real Metrics Summary Grid -->
-  <div style="margin-top:28px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:14px;">
-    <div style="padding:14px 16px;border-radius:14px;background:var(--surf2);border:1px solid var(--line);">
-      <div style="font-size:12px;color:var(--mut);font-weight:600;">Target leads</div>
-      <div class="mono" style="font-size:22px;font-weight:700;color:var(--fg);margin-top:4px;">{{ summary.target_count or 10 }}</div>
+  <!-- Delivered Leads Live Preview -->
+  {% if is_done and delivered_leads %}
+  <div class="lf-card lf-card-static" style="border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);overflow:hidden;">
+    <div style="padding:16px 22px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+      <div>
+        <h3 style="margin:0;font-size:17px;font-weight:700;color:var(--fg);">Delivered leads preview</h3>
+        <div style="font-size:12px;color:var(--mut);margin-top:2px;">Showing top {{ delivered_leads|length }} leads sorted by AI fit score</div>
+      </div>
+      <a href="/leads?search_id={{ job.search_id }}" class="lf-link" style="color:var(--acc);font-weight:700;font-size:13px;">Open full lead table &rarr;</a>
     </div>
-    <div style="padding:14px 16px;border-radius:14px;background:var(--surf2);border:1px solid var(--line);">
-      <div style="font-size:12px;color:var(--mut);font-weight:600;">Sources collected</div>
-      <div class="mono" style="font-size:22px;font-weight:700;color:var(--fg);margin-top:4px;">{{ summary.collected or 0 }}</div>
+    <div style="overflow-x:auto;">
+      <table style="width:100%;min-width:680px;border-collapse:collapse;text-align:left;font-size:14px;">
+        <thead>
+          <tr style="background:var(--surf2);border-bottom:1px solid var(--line);">
+            <th style="padding:11px 16px;font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;">Score</th>
+            <th style="padding:11px 14px;font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;">Lead</th>
+            <th style="padding:11px 14px;font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;">Company &amp; Role</th>
+            <th style="padding:11px 14px;font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;">Email</th>
+            <th style="padding:11px 16px;font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;">Source</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for l in delivered_leads %}
+          {% set sc = l.score or 0 %}
+          <tr class="lf-row" style="border-bottom:1px solid var(--line);">
+            <td style="padding:12px 16px;"><span class="mono" style="font-weight:700;color:{{ 'var(--ok)' if sc >= 80 else ('var(--acc2)' if sc >= 60 else 'var(--mut)') }};">{{ sc }}</span></td>
+            <td style="padding:12px 14px;">
+              <div style="font-weight:700;color:var(--fg);">{{ l.name or 'Unknown' }}</div>
+              {% if l.linkedin_url %}<a href="{{ l.linkedin_url }}" target="_blank" rel="noopener" class="mono lf-link" style="font-size:11px;color:var(--acc2);">LinkedIn &nearr;</a>{% endif %}
+            </td>
+            <td style="padding:12px 14px;">
+              <div style="font-weight:600;color:var(--fg);">{{ l.title or 'Executive' }}</div>
+              <div style="font-size:12px;color:var(--mut);">{{ l.company or l.domain or '—' }}</div>
+            </td>
+            <td class="mono" style="padding:12px 14px;font-size:13px;color:var(--fg);">{{ l.email or '—' }}</td>
+            <td class="mono" style="padding:12px 16px;font-size:12px;color:var(--mut);">{{ l.source or '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
-    <div style="padding:14px 16px;border-radius:14px;background:var(--surf2);border:1px solid var(--line);">
-      <div style="font-size:12px;color:var(--mut);font-weight:600;">After deduplication</div>
-      <div class="mono" style="font-size:22px;font-weight:700;color:var(--fg);margin-top:4px;">{{ summary.deduplicated or 0 }}</div>
-    </div>
-    <div style="padding:14px 16px;border-radius:14px;background:var(--surf2);border:1px solid var(--line);">
-      <div style="font-size:12px;color:var(--mut);font-weight:600;">Credits delivered</div>
-      <div class="mono" style="font-size:22px;font-weight:700;color:var(--ok if is_done else 'var(--fg)');margin-top:4px;">{{ summary.credits_used or (summary.target_count if is_done else 0) }}</div>
-    </div>
-  </div>
-
-  <!-- Error display if failed -->
-  {% if is_failed and job.error %}
-  <div style="margin-top:20px;padding:16px;border-radius:14px;background:rgba(180,35,24,0.08);border:1px solid var(--bad);color:var(--bad);font-size:14px;">
-    <div style="font-weight:700;">Job Error:</div>
-    <div style="margin-top:4px;font-family:'JetBrains Mono',monospace;font-size:13px;line-height:1.5;">{{ job.error }}</div>
-    <div style="margin-top:8px;font-size:12px;color:var(--mut);">All reserved credits were automatically refunded to your organization balance.</div>
-  </div>
-  {% endif %}
-
-  <!-- Completion Actions -->
-  {% if is_done %}
-  <div style="margin-top:24px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding-top:20px;border-top:1px solid var(--line);">
-    <div style="display:flex;align-items:center;gap:8px;color:var(--ok);font-size:14px;font-weight:700;">
-      <span>&#10003; All leads deduplicated, enriched and scored.</span>
-    </div>
-    <a href="/leads" class="lf-btn" style="padding:12px 24px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;text-decoration:none;">
-      View delivered leads &rarr;
-    </a>
   </div>
   {% endif %}
 </div>
 
-{# If done or failed, stop HTMX polling by not providing any trigger #}
 {% if not is_done and not is_failed %}
 <div hx-get="/jobs/{{ job.id }}/status" hx-trigger="every 2s" hx-target="#job-status-container" hx-swap="innerHTML"></div>
 {% endif %}

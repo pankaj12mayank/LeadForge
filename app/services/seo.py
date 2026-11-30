@@ -60,7 +60,7 @@ def json_ld(cms: dict[str, Any], path: str = "", post: BlogPost | None = None) -
             "operatingSystem": "Web",
             "url": url,
             "description": geo.get("answer", ""),
-            "offers": {"@type": "Offer", "price": "0", "priceCurrency": "INR", "description": "7-day free trial"},
+            "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD", "description": "14-day free trial with 25 credits, no card required"},
         },
         {
             "@type": "WebPage",
@@ -122,12 +122,15 @@ def llms_txt(cms: dict[str, Any], posts: list[BlogPost], plans: list[Any] | None
         geo.get("category", ""),
         "",
         "## Key facts",
-        "- Free trial: 7 days, 10 credits, no credit card required.",
+        "- Free trial: 14 days, 25 credits, no credit card required.",
     ]
     if plans:
-        for plan in sorted(plans, key=lambda p: int(getattr(p, "price_inr", 0) or 0)):
+        for plan in sorted(plans, key=lambda p: int(getattr(p, "price_usd_monthly", 0) or getattr(p, "price_inr", 0) or 0)):
+            usd = int(getattr(plan, "price_usd_monthly", 0) or 0)
+            inr = int(getattr(plan, "price_inr", 0) or 0)
+            price = f"${usd}/month" if usd else (f"{inr} INR/month" if inr else "custom pricing")
             lines.append(
-                f"- {getattr(plan, 'name', 'Plan')}: {int(getattr(plan, 'price_inr', 0) or 0)} INR/month, "
+                f"- {getattr(plan, 'name', 'Plan')}: {price}, "
                 f"{getattr(plan, 'monthly_credits', 0)} credits, {getattr(plan, 'seats', 1)} seat(s)."
             )
     lines += [

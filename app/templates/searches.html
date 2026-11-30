@@ -1,5 +1,5 @@
 {% extends "layouts/app.html" %}
-{% from "components/macros.html" import badge, button, empty_state, pagination %}
+{% from "components/macros.html" import badge, button, empty_state, pagination, stat_card %}
 
 {% set active_page = 'searches' %}
 {% block title %}Searches &amp; Jobs — LeadForge{% endblock %}
@@ -8,42 +8,125 @@
 {% set mem_role = (membership.role.value|default(membership.role)) if membership is defined and membership else '' %}
 {% set user_role = (user.role.value|default(user.role)) if user and user.role else '' %}
 {% set is_ws_owner = (mem_role == 'owner') or (not mem_role and user_role in ['tenant_owner', 'user']) %}
-<div class="lf-view" style="display:flex;flex-direction:column;gap:24px;width:100%;">
+{% set src_info = source_summary if source_summary is defined else {'ready_count': 0, 'total': 0, 'ready_names': []} %}
+{% set ws_stats = stats if stats is defined else {'total_searches': searches|length, 'running_jobs': 0, 'completed_jobs': 0, 'total_leads': 0} %}
 
-  <!-- TOP SEARCH FORM CARD -->
-  <div class="lf-card lf-card-static" style="padding:28px 32px;border:1px solid var(--line);border-radius:22px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;width:100%;">
+<div class="lf-view" style="display:flex;flex-direction:column;gap:22px;width:100%;">
+
+  <!-- STATS STRIP -->
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;">
+    {{ stat_card("Total searches", ws_stats.total_searches, note="Across your organization", points="0,24 18,20 36,22 54,14 72,12 90,6", stroke="var(--acc)") }}
+    {{ stat_card("Active queue", ws_stats.running_jobs, note="Running or queued now", points="0,18 18,16 36,20 54,12 72,14 90,8", stroke="var(--acc2)") }}
+    {{ stat_card("Leads delivered", ws_stats.total_leads, note=ws_stats.completed_jobs ~ " completed runs", points="0,26 18,22 36,18 54,14 72,10 90,4", stroke="var(--ok)") }}
+    {{ stat_card("Available credits", credits, note="1 credit = 1 saved lead", points="0,10 18,12 36,15 54,16 72,20 90,22", stroke="var(--warn)") }}
+  </div>
+
+  <!-- GUIDED + NATURAL-LANGUAGE SEARCH STUDIO -->
+  <div class="lf-card lf-card-static" style="padding:26px 28px;border:1px solid var(--line);border-radius:22px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;width:100%;">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
       <div>
-        <h2 style="margin:0;font-size:22px;font-weight:700;color:var(--fg);font-family:'Sora',sans-serif;">Find new leads</h2>
-        <p style="margin:6px 0 0;font-size:14px;color:var(--mut);line-height:1.5;">Type one natural-language sentence. LeadForge plans sources, dedupes, enriches, and scores each lead.</p>
+        <div class="lf-section-label">LEAD DISCOVERY STUDIO</div>
+        <h2 style="margin:4px 0 0;font-size:22px;font-weight:700;color:var(--fg);font-family:'Sora',sans-serif;">Find new leads</h2>
+        <p style="margin:6px 0 0;font-size:14px;color:var(--mut);line-height:1.5;">Combine natural language with optional guided filters. Unused credits for undelivered leads are refunded automatically.</p>
       </div>
-      <span class="mono" style="font-size:12px;color:var(--acc);font-weight:600;padding:5px 11px;border-radius:8px;background:var(--surf2);border:1px solid var(--line);">1 credit = 1 lead</span>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="mono" style="font-size:12px;color:{{ 'var(--ok)' if src_info.ready_count > 0 else 'var(--warn)' }};font-weight:700;padding:5px 11px;border-radius:8px;background:var(--surf2);border:1px solid var(--line);"
+              title="{{ src_info.ready_names|join(', ') if src_info.ready_names else 'Public directories' }}">
+          {{ src_info.ready_count }} source{{ '' if src_info.ready_count == 1 else 's' }} active
+        </span>
+        <span class="mono" style="font-size:12px;color:var(--acc);font-weight:700;padding:5px 11px;border-radius:8px;background:var(--surf2);border:1px solid var(--line);">1 credit = 1 lead</span>
+      </div>
     </div>
 
     <div class="lf-pill-row" style="margin-top:16px;">
-      <span class="lf-pill-label">Examples:</span>
-      <button type="button" class="lf-pill" onclick="lfPickPageQuery('Fintech founders in Mumbai who need automated reporting')">Fintech founders in Mumbai</button>
-      <button type="button" class="lf-pill" onclick="lfPickPageQuery('B2B SaaS VP of Sales in Bengaluru')">B2B SaaS VP Sales</button>
-      <button type="button" class="lf-pill" onclick="lfPickPageQuery('Healthcare clinic directors in Delhi NCR')">Healthcare directors in Delhi</button>
+      <span class="lf-pill-label">Quick templates:</span>
+      <button type="button" class="lf-pill" onclick="lfApplyPreset('Fintech founders in Mumbai who do manual reporting', 'Founder / CEO', 'Mumbai, India', 'Fintech', '11-50')">Fintech founders · Mumbai</button>
+      <button type="button" class="lf-pill" onclick="lfApplyPreset('B2B SaaS VP of Sales in Bengaluru', 'VP of Sales', 'Bengaluru, India', 'B2B SaaS', '51-200')">B2B SaaS VP Sales · Bengaluru</button>
+      <button type="button" class="lf-pill" onclick="lfApplyPreset('Healthcare clinic directors in Delhi NCR', 'Clinic Director', 'Delhi NCR', 'Healthcare', '11-50')">Healthcare directors · Delhi</button>
+      <button type="button" class="lf-pill" onclick="lfApplyPreset('D2C ecommerce founders scaling retention in India', 'Founder', 'India', 'D2C Ecommerce', '11-50')">D2C founders · India</button>
     </div>
 
-    <form method="post" action="/searches" id="page-search-form" onsubmit="return lfValidatePageSearch(event)" style="margin-top:20px;display:flex;flex-direction:column;gap:18px;">
+    <form method="post" action="/searches" id="page-search-form" onsubmit="return lfValidatePageSearch(event)" style="margin-top:18px;display:flex;flex-direction:column;gap:16px;">
+      <!-- Guided 4-column filters -->
+      <div style="padding:16px;border-radius:16px;background:var(--bg);border:1px solid var(--line);display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <span style="font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;">Guided ICP Filters (optional — auto-fills prompt)</span>
+          <button type="button" class="lf-link" onclick="lfClearGuidedFilters()" style="border:0;background:transparent;font-size:12px;font-weight:700;color:var(--mut);cursor:pointer;">Reset filters</button>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;">
+          <label style="font-size:12px;font-weight:700;color:var(--fg);">Role / Title
+            <input id="gf-role" name="role" class="lf-in" placeholder="e.g. Founder, CTO, VP Sales" oninput="lfSyncGuidedPrompt()"
+              style="margin-top:5px;width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surf);color:var(--fg);font-size:13px;">
+          </label>
+          <label style="font-size:12px;font-weight:700;color:var(--fg);">Location
+            <input id="gf-location" name="location" class="lf-in" placeholder="e.g. Mumbai, Bengaluru, US" oninput="lfSyncGuidedPrompt()"
+              style="margin-top:5px;width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surf);color:var(--fg);font-size:13px;">
+          </label>
+          <label style="font-size:12px;font-weight:700;color:var(--fg);">Industry
+            <input id="gf-industry" name="industry" class="lf-in" placeholder="e.g. Fintech, SaaS, EdTech" oninput="lfSyncGuidedPrompt()"
+              style="margin-top:5px;width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surf);color:var(--fg);font-size:13px;">
+          </label>
+          <label style="font-size:12px;font-weight:700;color:var(--fg);">Company Size
+            <select id="gf-size" name="company_size" class="lf-in" onchange="lfSyncGuidedPrompt()"
+              style="margin-top:5px;width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surf);color:var(--fg);font-size:13px;">
+              <option value="">Any team size</option>
+              <option value="1-10">1–10 (Early stage)</option>
+              <option value="11-50">11–50 (Seed / Series A)</option>
+              <option value="51-200">51–200 (Growth)</option>
+              <option value="201-1000">201–1000 (Mid-market)</option>
+              <option value="1000+">1000+ (Enterprise)</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <!-- Natural-Language Prompt -->
       <div>
-        <label for="page-q" style="font-size:13px;font-weight:700;color:var(--fg);">Search query <span style="color:var(--acc);">*</span></label>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <label for="page-q" style="font-size:13px;font-weight:700;color:var(--fg);">Search query <span style="color:var(--acc);">*</span></label>
+          <span id="page-q-hint" class="mono" style="font-size:11px;color:var(--mut);">Natural language or filter-generated</span>
+        </div>
         <textarea id="page-q" name="query" required rows="3" placeholder="e.g. India fintech startups whose founders do manual reporting, 20 leads"
+          oninput="this.dataset.manual='1'"
           class="lf-in" style="margin-top:6px;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;line-height:1.5;resize:vertical;font-family:inherit;"></textarea>
       </div>
 
-      <div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;">
-        <div style="flex:1 1 200px;">
-          <label for="page-tc" style="font-size:13px;font-weight:700;color:var(--fg);">Target leads</label>
+      <!-- Target Leads + Credit Bar + Schedule -->
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;align-items:stretch;">
+        <div style="padding:14px 16px;border-radius:14px;background:var(--bg);border:1px solid var(--line);display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <label for="page-tc" style="font-size:13px;font-weight:700;color:var(--fg);">Target leads</label>
+            <div style="display:flex;gap:5px;">
+              {% for preset in [10, 25, 50, 100] %}
+              <button type="button" class="lf-pill" style="padding:3px 9px;font-size:11px;min-height:26px;" onclick="lfSetTargetCount({{ preset }})">{{ preset }}</button>
+              {% endfor %}
+            </div>
+          </div>
           <input id="page-tc" name="target_count" type="number" min="1" max="500" value="10" oninput="lfUpdatePageReserved(this.value)"
-            class="lf-in" style="margin-top:6px;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:15px;min-height:44px;">
+            class="lf-in" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surf);color:var(--fg);font-size:15px;min-height:42px;">
         </div>
 
-        <div style="flex:1 1 240px;padding:12px 16px;border-radius:12px;background:var(--surf2);border:1px solid var(--line);margin-top:24px;box-sizing:border-box;">
-          <div style="font-size:12px;color:var(--mut);font-weight:600;">Reserved credits required (available: <span class="mono">{{ credits }}</span>)</div>
-          <div id="page-reserved-text" class="mono" style="font-size:18px;font-weight:700;color:var(--fg);margin-top:2px;">10 credits</div>
+        <div style="padding:14px 16px;border-radius:14px;background:var(--surf2);border:1px solid var(--line);display:flex;flex-direction:column;justify-content:space-between;gap:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span style="font-size:12px;color:var(--mut);font-weight:700;">Credits to reserve</span>
+            <span class="mono" style="font-size:12px;color:var(--mut);">Balance: <strong style="color:var(--fg);">{{ credits }}</strong></span>
+          </div>
+          <div id="page-reserved-text" class="mono" style="font-size:20px;font-weight:700;color:var(--fg);">10 credits</div>
+          <div style="height:6px;border-radius:4px;background:var(--bg);overflow:hidden;">
+            <div id="page-credit-bar" style="height:100%;width:0%;background:var(--acc);border-radius:4px;transition:width .2s ease;"></div>
+          </div>
+        </div>
+
+        <div style="padding:14px 16px;border-radius:14px;background:var(--bg);border:1px solid var(--line);display:flex;flex-direction:column;justify-content:space-between;gap:8px;">
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--fg);cursor:pointer;">
+            <input type="checkbox" id="page-is-saved" name="is_saved" value="on" onchange="lfToggleScheduleSelect(this.checked)" style="width:17px;height:17px;accent-color:var(--acc);">
+            <span>Schedule recurring search</span>
+          </label>
+          <select id="page-schedule-cron" name="schedule_cron" disabled class="lf-in"
+            style="width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surf);color:var(--fg);font-size:13px;">
+            <option value="0 9 * * *">Daily digest (09:00 UTC)</option>
+            <option value="0 9 * * 1">Weekly Monday (09:00 UTC)</option>
+          </select>
         </div>
       </div>
 
@@ -51,11 +134,12 @@
         {% if is_ws_owner %}
           Your workspace has <strong class="mono">{{ credits }}</strong> credit{{ '' if credits == 1 else 's' }} available. Lower the target count or <a href="/billing/portal" class="lf-link" style="color:var(--acc);font-weight:700;">upgrade your plan &rarr;</a>
         {% else %}
-          Your workspace has <strong class="mono">{{ credits }}</strong> credit{{ '' if credits == 1 else 's' }} available. Lower the target count or contact your workspace owner.
+          Your workspace has <strong class="mono">{{ credits }}</strong> credit{{ '' if credits == 1 else 's' }} available. Lower the target count or ask your workspace owner for more credits.
         {% endif %}
       </div>
 
-      <div style="display:flex;justify-content:flex-end;margin-top:4px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding-top:4px;">
+        <span style="font-size:12px;color:var(--mut);">Pipeline: Plan &rarr; Multi-source Scrape &rarr; Dedupe &rarr; Email Waterfall &rarr; AI Score</span>
         <button type="submit" id="page-search-submit" class="lf-btn lf-primary-btn" style="padding:12px 28px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:15px;min-height:44px;">
           Launch search job
         </button>
@@ -63,90 +147,200 @@
     </form>
   </div>
 
-  <!-- SAVED SEARCHES & PAST JOBS -->
+  <!-- SEARCH HISTORY & FILTERS -->
   <div class="lf-card lf-card-static" style="border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;overflow:hidden;">
-    <div style="padding:20px 24px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+    <div style="padding:18px 24px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
       <div>
         <h3 style="margin:0;font-size:18px;font-weight:700;color:var(--fg);">Search history</h3>
-        <div style="font-size:13px;color:var(--mut);margin-top:2px;">Queries executed and scheduled for your organization</div>
+        <div style="font-size:13px;color:var(--mut);margin-top:2px;">Filter runs across your team, inspect delivered leads, or re-run any query</div>
       </div>
+
+      <form id="searches-filter-form" method="get" action="/searches"
+            hx-get="/searches" hx-target="#searches-history-container" hx-select="#searches-history-container" hx-push-url="true"
+            style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+        <input type="search" name="q" value="{{ q|default('') }}" placeholder="Filter queries…"
+          class="lf-in"
+          hx-get="/searches" hx-trigger="input changed delay:350ms, search"
+          hx-target="#searches-history-container" hx-select="#searches-history-container"
+          hx-push-url="true" hx-include="#searches-filter-form"
+          style="min-width:190px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font-size:13px;min-height:38px;">
+        <select name="scope" aria-label="Scope" class="lf-in" onchange="htmx.trigger('#searches-filter-form', 'submit')"
+          style="padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font-size:13px;min-height:38px;">
+          <option value="" {{ 'selected' if not scope_filter else '' }}>All team</option>
+          <option value="mine" {{ 'selected' if scope_filter == 'mine' else '' }}>My searches</option>
+        </select>
+        <select name="status" aria-label="Status" class="lf-in" onchange="htmx.trigger('#searches-filter-form', 'submit')"
+          style="padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font-size:13px;min-height:38px;">
+          <option value="" {{ 'selected' if not status_filter else '' }}>All statuses</option>
+          <option value="done" {{ 'selected' if status_filter == 'done' else '' }}>Done</option>
+          <option value="running" {{ 'selected' if status_filter == 'running' else '' }}>Running</option>
+          <option value="queued" {{ 'selected' if status_filter == 'queued' else '' }}>Queued</option>
+          <option value="failed" {{ 'selected' if status_filter == 'failed' else '' }}>Failed</option>
+        </select>
+        <select name="mode" aria-label="Mode" class="lf-in" onchange="htmx.trigger('#searches-filter-form', 'submit')"
+          style="padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font-size:13px;min-height:38px;">
+          <option value="" {{ 'selected' if not mode_filter else '' }}>All modes</option>
+          <option value="one_shot" {{ 'selected' if mode_filter == 'one_shot' else '' }}>One-shot</option>
+          <option value="recurring" {{ 'selected' if mode_filter == 'recurring' else '' }}>Recurring</option>
+        </select>
+        {% if q or status_filter or mode_filter or scope_filter %}
+        <a href="/searches" class="lf-btn lf-ghost" style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;font-size:12px;font-weight:700;min-height:38px;color:var(--mut);">Clear</a>
+        {% endif %}
+      </form>
     </div>
 
-    {% if searches %}
-    <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;">
-      <table style="width:100%;min-width:680px;border-collapse:collapse;text-align:left;font-size:14px;">
-        <thead>
-          <tr style="background:var(--surf2);border-bottom:1px solid var(--line);">
-            <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Search Query</th>
-            <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Mode</th>
-            <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Latest Status</th>
-            <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Created</th>
-            <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;text-align:right;">Latest Run</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for s in searches %}
-          {% set latest_j = s.jobs[0] if s.jobs and s.jobs|length > 0 else None %}
-          {% set latest_st = (latest_j.status.value|default(latest_j.status))|string if latest_j else '' %}
-          <tr class="lf-row" style="border-bottom:1px solid var(--line);">
-            <td style="padding:14px 18px;color:var(--fg);font-weight:600;max-width:380px;">
-              {{ s.query }}
-            </td>
-            <td style="padding:14px 18px;">
-              {% if s.is_saved %}
-                {{ badge("Recurring", kind="ok") }}
-              {% else %}
-                <span class="mono" style="font-size:12px;color:var(--mut);">One-shot</span>
-              {% endif %}
-            </td>
-            <td style="padding:14px 18px;">
-              {% if latest_st == 'done' %}
-                {{ badge("Done", kind="ok") }}
-              {% elif latest_st == 'running' %}
-                <span class="lf-badge"><span class="dot lf-dot" style="background:var(--acc2);"></span><span>Running</span></span>
-              {% elif latest_st == 'failed' %}
-                {{ badge("Failed", kind="bad") }}
-              {% elif latest_j %}
-                {{ badge("Queued", kind="warn") }}
-              {% else %}
-                <span class="mono" style="font-size:12px;color:var(--mut);">—</span>
-              {% endif %}
-            </td>
-            <td class="mono" style="padding:14px 18px;font-size:13px;color:var(--mut);white-space:nowrap;">
-              {{ s.created_at.strftime('%d %b, %H:%M') if s.created_at else '-' }}
-            </td>
-            <td style="padding:14px 18px;text-align:right;white-space:nowrap;">
-              {% if latest_j %}
-              <a href="/jobs/{{ latest_j.id }}" class="lf-link" style="color:var(--acc);font-weight:700;font-size:13px;">View Job #{{ latest_j.id }} &rarr;</a>
-              {% else %}
-              <span class="mono" style="font-size:12px;color:var(--mut);">-</span>
-              {% endif %}
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+    <div id="searches-history-container">
+      {% if searches %}
+      <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;">
+        <table style="width:100%;min-width:780px;border-collapse:collapse;text-align:left;font-size:14px;">
+          <thead>
+            <tr style="background:var(--surf2);border-bottom:1px solid var(--line);">
+              <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Search Query</th>
+              <th style="padding:12px 14px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Launched By</th>
+              <th style="padding:12px 14px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Delivered</th>
+              <th style="padding:12px 14px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Status</th>
+              <th style="padding:12px 14px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Created</th>
+              <th style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;text-align:right;">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for s in searches %}
+            {% set latest_j = latest_jobs.get(s.id) if latest_jobs is defined else (s.jobs[0] if s.jobs and s.jobs|length > 0 else None) %}
+            {% set latest_st = (latest_j.status.value|default(latest_j.status))|string if latest_j else '' %}
+            {% set l_count = lead_counts.get(s.id, 0) if lead_counts is defined else 0 %}
+            {% set t_count = ((latest_j.result_summary or {}).get('target_count') or 10) if latest_j else 10 %}
+            <tr class="lf-row" style="border-bottom:1px solid var(--line);">
+              <td style="padding:14px 18px;color:var(--fg);font-weight:600;max-width:340px;">
+                <div>{{ s.query }}</div>
+                <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">
+                  {% if s.is_saved %}
+                    {{ badge("Recurring", kind="ok") }}
+                  {% endif %}
+                  {% if s.plan_json %}
+                    {% for fk, fv in s.plan_json.items() %}
+                      {% if fv %}
+                      <span class="mono" style="font-size:11px;padding:2px 7px;border-radius:6px;background:var(--surf2);border:1px solid var(--line);color:var(--mut);">{{ fv }}</span>
+                      {% endif %}
+                    {% endfor %}
+                  {% endif %}
+                </div>
+              </td>
+              <td style="padding:14px 14px;font-size:13px;color:var(--mut);">
+                {{ creators.get(s.user_id, 'Team user') if creators is defined else 'Team user' }}
+              </td>
+              <td class="mono" style="padding:14px 14px;font-size:13px;color:var(--fg);">
+                <strong>{{ l_count }}</strong> / {{ t_count }}
+              </td>
+              <td style="padding:14px 14px;">
+                {% if latest_st == 'done' %}
+                  {{ badge("Done", kind="ok") }}
+                {% elif latest_st == 'running' %}
+                  <span class="lf-badge"><span class="dot lf-dot" style="background:var(--acc2);"></span><span>Running</span></span>
+                {% elif latest_st == 'failed' %}
+                  {{ badge("Failed", kind="bad") }}
+                {% elif latest_j %}
+                  {{ badge("Queued", kind="warn") }}
+                {% else %}
+                  <span class="mono" style="font-size:12px;color:var(--mut);">—</span>
+                {% endif %}
+              </td>
+              <td class="mono" style="padding:14px 14px;font-size:13px;color:var(--mut);white-space:nowrap;">
+                {{ s.created_at.strftime('%d %b, %H:%M') if s.created_at else '-' }}
+              </td>
+              <td style="padding:14px 18px;text-align:right;white-space:nowrap;">
+                <div style="display:inline-flex;align-items:center;gap:8px;">
+                  {% if l_count > 0 %}
+                  <a href="/leads?search_id={{ s.id }}" class="lf-btn lf-ghost" style="padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font-weight:700;font-size:12px;min-height:32px;">Leads ({{ l_count }})</a>
+                  {% endif %}
+                  {% if latest_j %}
+                  <a href="/jobs/{{ latest_j.id }}" class="lf-link" style="color:var(--acc);font-weight:700;font-size:13px;">View Job #{{ latest_j.id }} &rarr;</a>
+                  {% endif %}
+                  <form method="post" action="/searches/{{ s.id }}/rerun" style="margin:0;">
+                    <input type="hidden" name="target_count" value="{{ t_count }}">
+                    <button type="submit" class="lf-btn lf-ghost" title="Re-run this search" style="padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:12px;min-height:32px;">Re-run</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {{ pagination(page, total_pages, base_url=base_url, hx_target="#searches-history-container", range_text=range_text, per_page=per_page, params=filters) }}
+      {% else %}
+      <div style="padding:48px 24px;">
+        {{ empty_state(title="No matching searches found", description="Launch your first query above or clear active filters to see past runs.") }}
+      </div>
+      {% endif %}
     </div>
-    {{ pagination(page, total_pages, base_url=base_url, range_text=range_text, per_page=per_page, params=filters) }}
-    {% else %}
-    <div style="padding:48px 24px;">
-      {{ empty_state(title="No searches launched yet", description="Launch your first query above to start sourcing contacts.") }}
-    </div>
-    {% endif %}
   </div>
 
 </div>
 
 <script>
   var lfCreditsAvail = {{ credits if credits is defined and credits is not none else 10 }};
-  function lfPickPageQuery(txt) {
+
+  function lfSyncGuidedPrompt() {
     var q = document.getElementById('page-q');
-    if (q) { q.value = txt; q.focus(); }
+    if (!q || (q.dataset.manual === '1' && q.value.trim().length > 0)) return;
+    var role = (document.getElementById('gf-role')?.value || '').trim();
+    var loc = (document.getElementById('gf-location')?.value || '').trim();
+    var ind = (document.getElementById('gf-industry')?.value || '').trim();
+    var size = (document.getElementById('gf-size')?.value || '').trim();
+    if (!role && !loc && !ind && !size) return;
+    var parts = [role || 'Decision makers'];
+    if (ind) parts.push('in ' + ind + ' companies');
+    if (size) parts.push('(' + size + ' employees)');
+    if (loc) parts.push('in ' + loc);
+    q.value = parts.join(' ');
+    q.dataset.manual = '0';
   }
+
+  function lfApplyPreset(txt, role, loc, ind, size) {
+    var rEl = document.getElementById('gf-role');
+    var lEl = document.getElementById('gf-location');
+    var iEl = document.getElementById('gf-industry');
+    var sEl = document.getElementById('gf-size');
+    var qEl = document.getElementById('page-q');
+    if (rEl) rEl.value = role || '';
+    if (lEl) lEl.value = loc || '';
+    if (iEl) iEl.value = ind || '';
+    if (sEl) sEl.value = size || '';
+    if (qEl) { qEl.value = txt; qEl.dataset.manual = '1'; qEl.focus(); }
+  }
+
+  function lfClearGuidedFilters() {
+    ['gf-role', 'gf-location', 'gf-industry', 'gf-size'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+    var q = document.getElementById('page-q');
+    if (q && q.dataset.manual !== '1') q.value = '';
+  }
+
+  function lfSetTargetCount(val) {
+    var tc = document.getElementById('page-tc');
+    if (tc) {
+      tc.value = val;
+      lfUpdatePageReserved(val);
+    }
+  }
+
+  function lfToggleScheduleSelect(enabled) {
+    var sel = document.getElementById('page-schedule-cron');
+    if (sel) sel.disabled = !enabled;
+  }
+
   function lfUpdatePageReserved(val) {
     var count = parseInt(val, 10) || 0;
     var el = document.getElementById('page-reserved-text');
     if (el) el.textContent = count + ' credit' + (count === 1 ? '' : 's');
+    var bar = document.getElementById('page-credit-bar');
+    if (bar) {
+      var pct = lfCreditsAvail > 0 ? Math.min(100, Math.round((count / lfCreditsAvail) * 100)) : 100;
+      bar.style.width = pct + '%';
+      bar.style.background = count > lfCreditsAvail ? 'var(--bad)' : 'var(--acc)';
+    }
     var over = count > lfCreditsAvail || count < 1;
     var submit = document.getElementById('page-search-submit');
     if (submit) submit.disabled = over;

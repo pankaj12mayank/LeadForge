@@ -38,7 +38,7 @@ DEFAULTS: dict[str, Any] = {
         "faqs": [
             {"q": "What is LeadForge?", "a": "LeadForge is a lead-sourcing SaaS. You type one sentence describing your ideal customer and it returns a deduplicated, enriched list of leads with fit scores and export options."},
             {"q": "Does LeadForge require API keys?", "a": "No. The app runs with free public directories and rule-based planning. System credentials are configured securely by the operator; customers never supply keys."},
-            {"q": "How does LeadForge pricing work?", "a": "One credit is charged per delivered lead. Starter costs 999 INR per month for 50 credits; Pro costs 2,999 INR per month for 300 credits. Unused credits reserved for a job are refunded."},
+            {"q": "How does LeadForge pricing work?", "a": "One credit is reserved per requested lead and unused credits are refunded. Starter is $29/month for 50 credits, Growth is $99/month for 300 credits, and Scale is $249/month for 1,000 credits. Annual billing saves two months."},
             {"q": "Can I export leads?", "a": "Yes. Every lead list can be exported as CSV or XLSX, including score, tier, pain point, reason and contact details."},
             {"q": "Is LeadForge multi-tenant?", "a": "Yes. Users belong to organizations and all searches, jobs and leads are scoped to the signed-in organization."},
         ],
@@ -54,7 +54,7 @@ DEFAULTS: dict[str, Any] = {
         "secondary_href": "/pricing",
         "proof": [
             "No credit card required",
-            "10 free trial credits",
+            "25 free trial credits",
             "CSV & XLSX export",
         ],
         "counter_label": "leads ready to be sourced",
@@ -118,7 +118,7 @@ DEFAULTS: dict[str, Any] = {
         "title": "Frequently asked questions",
         "subtitle": "The things teams ask before they switch from manual list building.",
         "items": [
-            {"q": "Do I need a credit card to try LeadForge?", "a": "No. Signup gives you a 7-day Starter trial with 10 credits."},
+            {"q": "Do I need a credit card to try LeadForge?", "a": "No. Signup gives you a 14-day trial with 25 credits — no card required."},
             {"q": "What counts as a credit?", "a": "One credit is reserved for each lead requested and refunded when a lead is not delivered."},
             {"q": "Can I change plans later?", "a": "Yes. Plans are managed in the admin panel and take effect on the next subscription period."},
             {"q": "Where does lead data come from?", "a": "From a configurable mix of public directories and licensed data sources managed by the LeadForge operator. Customers see scored leads, not provider plumbing."},

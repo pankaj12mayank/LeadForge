@@ -40,12 +40,16 @@
 
   <div class="lf-grid lf-grid-plans">
     {% for plan in plans %}
-    {% set is_pro = (plan.code == 'pro') %}
+    {% set is_pro = (plan.code in ['pro', 'growth']) %}
     <article class="lf-card lf-plan-card {{ 'lf-plan-pro' if is_pro else '' }}">
       {% if is_pro %}<span class="lf-plan-badge">RECOMMENDED</span>{% endif %}
       <div>
         <h3>{{ plan.name }}</h3>
-        <div class="lf-price"><span class="disp">&#8377;{{ plan.price_inr }}</span><span>/ month</span></div>
+        <div class="lf-price">
+          {% set usd = (plan.price_usd_monthly or 0)|int %}
+          <span class="disp">{% if usd %}${{ usd }}{% elif plan.price_inr %}&#8377;{{ plan.price_inr }}{% else %}Custom{% endif %}</span>
+          <span>/ month</span>
+        </div>
         <div class="lf-plan-meta"><span class="mono">{{ plan.monthly_credits }}</span> credits / month &bull; <span class="mono">{{ plan.seats }}</span> seat{{ 's' if plan.seats != 1 else '' }}</div>
         <ul class="lf-plan-list">
           {% for key, val in (plan.features or {}).items() %}

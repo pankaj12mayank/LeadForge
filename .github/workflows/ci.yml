@@ -21,6 +21,12 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+    env:
+      DATABASE_URL: postgresql+psycopg2://leadforge:leadforge@localhost:5432/leadforge
+      APP_ENV: dev
+      SECRET_KEY: test-secret-key-do-not-use-in-prod-32chars
+      RAZORPAY_WEBHOOK_SECRET: whsec_test
+      LF_DISABLE_EMBEDDED_WORKER: "1"
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python
@@ -28,29 +34,21 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install dependencies
-        run: pip install -r requirements.txt
-      - name: Run migrations + seed
-        env:
-          DATABASE_URL: postgresql+psycopg2://leadforge:leadforge@localhost:5432/leadforge
-          APP_ENV: test
-          SECRET_KEY: test-secret-key-do-not-use-in-prod-32chars
-          RAZORPAY_WEBHOOK_SECRET: whsec_test
+        run: pip install -r requirements-dev.txt
+      - name: Static checks
+        run: |
+          python -m ruff check app tests scripts
+          python -m bandit -q -ll -r app -x app/templates
+          python -m detect_secrets scan --no-verify --baseline .secrets.baseline
+          python -m pip_audit -r requirements.txt
+      - name: Alembic round-trip + seed
         run: |
           alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
           python -m scripts.seed
-      - name: Run tests
-        env:
-          DATABASE_URL: postgresql+psycopg2://leadforge:leadforge@localhost:5432/leadforge
-          APP_ENV: test
-          SECRET_KEY: test-secret-key-do-not-use-in-prod-32chars
-          RAZORPAY_WEBHOOK_SECRET: whsec_test
-        run: python -m pytest -q
+      - name: Run tests with coverage
+        run: python -m pytest -q --cov=app --cov-report=term-missing
 
-  deploy:
-    needs: test
-    runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
-    steps:
-      - name: Deploy (Render git push or VPS SSH)
-        run: |
-          echo "Deploy: git push to Render, or SSH to VPS and run scripts/update.sh"
+  # Deployment is intentionally not faked here. Add a separate protected
+  # workflow with real Render/VPS credentials and health-gated rollback.

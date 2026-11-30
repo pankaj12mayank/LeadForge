@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func, or_
 
@@ -13,12 +13,13 @@ from app.auth.deps import require_admin
 from app.config import settings
 from app.db import get_db
 from app.models import (
-    AuditLog, BlogPost, CreditLedger, EmailTemplate, Job, JobStatus,
+    AuditLog, BlogPost, CreditLedger, EmailTemplate, Job, JobStatus, Lead,
     Membership, Organization, NotificationSetting, Payment, Plan, ProviderConfig,
-    SiteSetting, Subscription, SubStatus, User, WebhookEvent,
+    Search, Subscription, SubStatus, User, WebhookEvent,
 )
 from app.pagination import normalize_page, paginate, page_url as build_page_url
 from app.services.cms import field_specs, get_cms, nested_update, parse_field, save_group
+from app.services.exporter import export_csv, export_xlsx
 from app.services.markdown import render_markdown
 from app.services.crypto import encrypt_secret
 from app.services.notifications import (
@@ -26,14 +27,23 @@ from app.services.notifications import (
     render_template, smtp_config, variables_for,
 )
 from app.services import payments as payments_service
-from app.services.provider_tests import fetch_models, test_provider, validate_external_url
+from app.services.provider_tests import (
+    fetch_models,
+    test_provider,
+    validate_external_url,
+    validate_provider_endpoint,
+)
 from app.services.provider_vault import (
     AI_PROVIDER_KINDS, PAYMENT_PROVIDER_KINDS, _SECRET_CONFIG_KEYS,
     ensure_provider_defaults, is_ai_provider, is_email_provider, is_lead_provider,
-    is_payment_provider, provider_requires_key, provider_view, resolve_default_llm,
+    is_payment_provider, provider_view, resolve_default_llm,
 )
-from app.services.quota import add_credits, get_credits
-from app.responses import not_found, redirect_with_toast, toast_payload
+from app.services.quota import add_credits, get_credits, has_credits
+from app.services.search_utils import (
+    active_source_summary, apply_lead_filters, compose_search_query,
+    job_status_context, lead_export_rows, search_lead_counts,
+)
+from app.responses import not_found, redirect_with_toast, safe_referer_target, toast_payload
 
 router = APIRouter()
 
@@ -384,7 +394,7 @@ def admin_toggle_user(
     u.is_active = not u.is_active
     _audit(db, user.id, "toggle_user", str(uid), {"is_active": u.is_active})
     db.commit()
-    target_url = request.headers.get("referer") or "/admin/users"
+    target_url = safe_referer_target(request, "/admin/users")
     return redirect_with_toast(target_url, "", "ok", "User updated")
 
 
@@ -403,7 +413,7 @@ def admin_toggle_org(
         m.user.is_active = not m.user.is_active
     _audit(db, user.id, "toggle_org", str(oid), {})
     db.commit()
-    target_url = request.headers.get("referer") or "/admin/users"
+    target_url = safe_referer_target(request, "/admin/users")
     return redirect_with_toast(target_url, "", "ok", "Org updated")
 
 
@@ -419,7 +429,7 @@ def admin_grant_credits(
     add_credits(oid, amount, reason, db)
     _audit(db, user.id, "grant_credits", str(oid), {"amount": amount, "reason": reason})
     db.commit()
-    target_url = request.headers.get("referer") or "/admin/users"
+    target_url = safe_referer_target(request, "/admin/users")
     return redirect_with_toast(target_url, "", "ok", "Credits granted")
 
 
@@ -443,7 +453,7 @@ def admin_change_plan(
     sub.plan_id = plan.id
     _audit(db, user.id, "change_plan", str(oid), {"plan": plan_code})
     db.commit()
-    target_url = request.headers.get("referer") or "/admin/users"
+    target_url = safe_referer_target(request, "/admin/users")
     return redirect_with_toast(target_url, "", "ok", "Plan changed")
 
 
@@ -456,18 +466,51 @@ def admin_jobs(
     page: int = 1,
     per_page: int = 10,
     status: str | None = None,
+    q: str | None = None,
+    org_id: str | None = None,
     db: Session = Depends(get_db),
 ):
     status_filter = (status or "").strip().lower()
+    clean_q = (q or "").strip()
+    org_id_int = int(org_id) if (org_id or "").strip().isdigit() else None
+
     query = db.query(Job).order_by(Job.created_at.desc())
     if status_filter and status_filter != "all":
         try:
             query = query.filter(Job.status == JobStatus(status_filter))
         except ValueError:
             status_filter = ""
+    if org_id_int is not None:
+        query = query.filter(Job.org_id == org_id_int)
+    if clean_q:
+        like = f"%{clean_q}%"
+        matching_org_ids = db.query(Organization.id).filter(Organization.name.ilike(like))
+        conditions = [
+            Job.error.ilike(like),
+            Job.search.has(Search.query.ilike(like)),
+            Job.org_id.in_(matching_org_ids),
+        ]
+        cleaned_id = clean_q.lstrip("#")
+        if cleaned_id.isdigit():
+            conditions.append(Job.id == int(cleaned_id))
+        query = query.filter(or_(*conditions))
+
     paging = paginate(query, page, per_page)
     jobs = paging["rows"]
-    orgs = {o.id: o.name for o in db.query(Organization).all()}
+    all_orgs = db.query(Organization).order_by(Organization.name.asc()).all()
+    orgs = {o.id: o.name for o in all_orgs}
+    search_ids = [j.search_id for j in jobs if j.search_id]
+    lead_counts = search_lead_counts(db, search_ids)
+
+    job_stats = {
+        "total": db.query(Job).count(),
+        "queued": db.query(Job).filter(Job.status == JobStatus.queued).count(),
+        "running": db.query(Job).filter(Job.status == JobStatus.running).count(),
+        "done": db.query(Job).filter(Job.status == JobStatus.done).count(),
+        "failed": db.query(Job).filter(Job.status == JobStatus.failed).count(),
+    }
+    filters = {"status": status_filter, "q": clean_q, "org_id": str(org_id_int) if org_id_int else ""}
+
     return _render(
         request,
         "admin/jobs.html",
@@ -476,15 +519,67 @@ def admin_jobs(
         page_sub=f"Monitoring background sourcing and enrichment jobs across {len(orgs)} organizations",
         jobs=jobs,
         orgs=orgs,
+        all_orgs=all_orgs,
+        lead_counts=lead_counts,
+        job_stats=job_stats,
+        q=clean_q,
+        org_id_filter=org_id_int or "",
         page=paging["page"],
         total_pages=paging["total_pages"],
         per_page=paging["per_page"],
         range_text=paging["range_text"],
-        base_url=build_page_url("/admin/jobs", {"status": status_filter}),
-        filters={"status": status_filter},
+        base_url=build_page_url("/admin/jobs", filters),
+        filters=filters,
         status_filter=status_filter,
         settings=settings,
         user=user,
+    )
+
+
+@router.get("/admin/jobs/{jid}")
+def admin_job_detail(
+    request: Request,
+    jid: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    job = db.get(Job, jid)
+    if not job:
+        return not_found(request)
+    org = db.get(Organization, job.org_id)
+    ctx = job_status_context(db, job)
+    return _render(
+        request,
+        "admin/job_detail.html",
+        active_page="jobs",
+        page_title=f"Job #{job.id}",
+        page_sub=f"Organization: {org.name if org else f'Org #{job.org_id}'}",
+        job=job,
+        org=org,
+        settings=settings,
+        user=user,
+        **ctx,
+    )
+
+
+@router.get("/admin/jobs/{jid}/status")
+def admin_job_status(
+    request: Request,
+    jid: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    job = db.get(Job, jid)
+    if not job:
+        return not_found(request)
+    ctx = job_status_context(db, job)
+    return _render(
+        request,
+        "admin/job_status_card.html",
+        job=job,
+        settings=settings,
+        user=user,
+        **ctx,
     )
 
 
@@ -504,7 +599,7 @@ def admin_retry_job(
     j.error = None
     _audit(db, user.id, "retry_job", str(jid), {})
     db.commit()
-    target_url = request.headers.get("referer") or "/admin/jobs"
+    target_url = safe_referer_target(request, "/admin/jobs")
     return redirect_with_toast(target_url, "", "ok", "Job retried")
 
 
@@ -522,7 +617,7 @@ def admin_cancel_job(
     j.error = "cancelled by admin"
     _audit(db, user.id, "cancel_job", str(jid), {})
     db.commit()
-    target_url = request.headers.get("referer") or "/admin/jobs"
+    target_url = safe_referer_target(request, "/admin/jobs")
     return redirect_with_toast(target_url, "", "ok", "Job cancelled")
 
 
@@ -540,8 +635,226 @@ def admin_clear_jobs(
     count = query.delete(synchronize_session=False)
     _audit(db, user.id, "clear_jobs", None, {"deleted": count, "scope": scope})
     db.commit()
-    target_url = request.headers.get("referer") or "/admin/jobs"
+    target_url = safe_referer_target(request, "/admin/jobs")
     return redirect_with_toast(target_url, f"Deleted {count} job(s).", "ok", "Jobs cleared")
+
+
+# ── Admin Lead Search & Platform Lead Explorer ────────────────────────────
+
+@router.get("/admin/lead-search")
+def admin_lead_search(
+    request: Request,
+    user=Depends(require_admin),
+    q: str | None = None,
+    org_id: str | None = None,
+    search_id: str | None = None,
+    tier: str | None = None,
+    status: str | None = None,
+    source: str | None = None,
+    sort: str = "score",
+    page: int = 1,
+    per_page: int = 10,
+    db: Session = Depends(get_db),
+):
+    clean_q = (q or "").strip()
+    org_id_int = int(org_id) if (org_id or "").strip().isdigit() else None
+    search_id_int = int(search_id) if (search_id or "").strip().isdigit() else None
+
+    all_orgs = db.query(Organization).order_by(Organization.name.asc()).all()
+    orgs = {o.id: o.name for o in all_orgs}
+    default_org = (
+        db.query(Organization).filter(Organization.owner_id == user.id).first()
+        or (all_orgs[0] if all_orgs else None)
+    )
+
+    lead_query = apply_lead_filters(
+        db.query(Lead),
+        q=clean_q,
+        org_id=org_id_int,
+        search_id=search_id_int,
+        tier=tier,
+        status=status,
+        source=source,
+        sort=sort,
+    )
+    paging = paginate(lead_query, page, per_page)
+    leads = paging["rows"]
+
+    active_search = db.get(Search, search_id_int) if search_id_int else None
+    available_sources = sorted({
+        row[0]
+        for row in db.query(Lead.source).filter(Lead.source.isnot(None)).distinct().all()
+        if row[0]
+    })
+
+    filters = {
+        "q": clean_q,
+        "org_id": str(org_id_int) if org_id_int else "",
+        "search_id": str(search_id_int) if search_id_int else "",
+        "tier": tier or "",
+        "status": status or "",
+        "source": source or "",
+        "sort": sort,
+    }
+    stats = {
+        "total_leads": db.query(Lead).count(),
+        "hot_leads": db.query(Lead).filter(Lead.tier == "hot").count(),
+        "with_email": db.query(Lead).filter(Lead.email.isnot(None), Lead.email != "").count(),
+        "searches_count": db.query(Search).count(),
+    }
+
+    return _render(
+        request,
+        "admin/lead_search.html",
+        active_page="lead_search",
+        page_title="Lead Search",
+        page_sub="Run platform lead searches across active sources and explore all sourced prospects",
+        leads=leads,
+        orgs=orgs,
+        all_orgs=all_orgs,
+        default_org=default_org,
+        active_search=active_search,
+        available_sources=available_sources,
+        source_summary=active_source_summary(db),
+        stats=stats,
+        q=clean_q,
+        org_id_filter=org_id_int or "",
+        search_id_filter=search_id_int or "",
+        tier=tier or "",
+        status=status or "",
+        source=source or "",
+        sort=sort,
+        page=paging["page"],
+        total_pages=paging["total_pages"],
+        per_page=paging["per_page"],
+        range_text=paging["range_text"] + " leads",
+        base_url=build_page_url("/admin/lead-search", filters),
+        filters=filters,
+        settings=settings,
+        user=user,
+    )
+
+
+@router.post("/admin/lead-search/run")
+def admin_run_lead_search(
+    request: Request,
+    user=Depends(require_admin),
+    org_id: int | None = Form(None),
+    query: str = Form(""),
+    role: str = Form(""),
+    location: str = Form(""),
+    industry: str = Form(""),
+    company_size: str = Form(""),
+    target_count: int = Form(10),
+    admin_test: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    org = db.get(Organization, org_id) if org_id else None
+    if not org:
+        org = (
+            db.query(Organization).filter(Organization.owner_id == user.id).first()
+            or db.query(Organization).order_by(Organization.id.asc()).first()
+        )
+    if not org:
+        return redirect_with_toast("/admin/lead-search", "Create an organization first.", "warn", "No workspace")
+
+    final_query, structured = compose_search_query(
+        query,
+        role=role,
+        location=location,
+        industry=industry,
+        company_size=company_size,
+    )
+    if not final_query:
+        return redirect_with_toast(
+            "/admin/lead-search",
+            "Enter a search prompt or fill at least one guided filter.",
+            "warn",
+            "Search query required",
+        )
+
+    target_count = max(1, min(target_count, 500))
+    bypass = admin_test == "on"
+    if not bypass and not has_credits(org.id, target_count, db):
+        return redirect_with_toast(
+            "/admin/lead-search",
+            f"{org.name} does not have {target_count} available credits. Enable 'Admin test run' or grant credits first.",
+            "bad",
+            "Insufficient workspace credits",
+        )
+
+    search = Search(
+        org_id=org.id,
+        user_id=user.id,
+        query=final_query,
+        plan_json=structured or None,
+    )
+    db.add(search)
+    db.flush()
+    job = Job(
+        org_id=org.id,
+        search_id=search.id,
+        type="admin_test" if bypass else "search",
+        status=JobStatus.queued,
+        run_after=datetime.now(timezone.utc),
+        result_summary={
+            "target_count": target_count,
+            "query": final_query,
+            "admin_test": bypass,
+        },
+    )
+    db.add(job)
+    db.flush()
+    _audit(
+        db,
+        user.id,
+        "admin_lead_search",
+        f"job:{job.id}",
+        {"org_id": org.id, "target_count": target_count, "admin_test": bypass},
+    )
+    db.commit()
+    return RedirectResponse(url=f"/admin/jobs/{job.id}", status_code=303)
+
+
+@router.get("/admin/lead-search/export")
+def admin_export_leads(
+    request: Request,
+    fmt: str = "csv",
+    q: str | None = None,
+    org_id: str | None = None,
+    search_id: str | None = None,
+    tier: str | None = None,
+    status: str | None = None,
+    source: str | None = None,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    org_id_int = int(org_id) if (org_id or "").strip().isdigit() else None
+    search_id_int = int(search_id) if (search_id or "").strip().isdigit() else None
+    leads = apply_lead_filters(
+        db.query(Lead),
+        q=q,
+        org_id=org_id_int,
+        search_id=search_id_int,
+        tier=tier,
+        status=status,
+        source=source,
+        sort="date",
+    ).all()
+    rows = lead_export_rows(leads)
+    if fmt == "xlsx":
+        data = export_xlsx(rows)
+        media = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        name = "platform-leads.xlsx"
+    else:
+        data = export_csv(rows)
+        media = "text/csv"
+        name = "platform-leads.csv"
+    return StreamingResponse(
+        iter([data]),
+        media_type=media,
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
 
 
 # ── Plans ─────────────────────────────────────────────────────────────────
@@ -573,6 +886,11 @@ def admin_edit_plan(
     price_inr: int = Form(...),
     monthly_credits: int = Form(...),
     seats: int = Form(...),
+    price_usd_monthly: int = Form(0),
+    price_usd_annual: int = Form(0),
+    stripe_product_id: str = Form(""),
+    stripe_price_monthly_id: str = Form(""),
+    stripe_price_annual_id: str = Form(""),
     scoring: str = Form("basic"),
     saved_searches: str = Form(""),
     opener: str = Form(""),
@@ -583,6 +901,16 @@ def admin_edit_plan(
     plan = db.get(Plan, pid)
     if not plan:
         return not_found(request)
+    stripe_ids = {
+        "stripe_product_id": stripe_product_id.strip(),
+        "stripe_price_monthly_id": stripe_price_monthly_id.strip(),
+        "stripe_price_annual_id": stripe_price_annual_id.strip(),
+    }
+    for field, value in stripe_ids.items():
+        if value and not re.fullmatch(r"(?:prod|price)_[A-Za-z0-9_]{1,255}", value):
+            return redirect_with_toast(
+                "/admin/plans", f"Invalid Stripe ID in {field}.", "bad", "Plan not saved"
+            )
     # Source/provider configuration is managed in the provider vault, never in plans.
     features = dict(plan.features or {})
     features["scoring"] = "full" if scoring == "full" else "basic"
@@ -591,6 +919,11 @@ def admin_edit_plan(
     features["api_access"] = str(api_access).lower() in {"1", "on", "true", "yes"}
     plan.name = name.strip() or plan.name
     plan.price_inr = price_inr
+    plan.price_usd_monthly = max(0, int(price_usd_monthly or 0))
+    plan.price_usd_annual = max(0, int(price_usd_annual or 0))
+    plan.stripe_product_id = stripe_ids["stripe_product_id"] or None
+    plan.stripe_price_monthly_id = stripe_ids["stripe_price_monthly_id"] or None
+    plan.stripe_price_annual_id = stripe_ids["stripe_price_annual_id"] or None
     plan.monthly_credits = monthly_credits
     plan.seats = seats
     plan.features = features
@@ -605,7 +938,7 @@ def admin_edit_plan(
         "api_access": features["api_access"],
     })
     db.commit()
-    target_url = request.headers.get("referer") or "/admin/plans"
+    target_url = safe_referer_target(request, "/admin/plans")
     return redirect_with_toast(target_url, "", "ok", "Plan updated")
 
 
@@ -1005,6 +1338,10 @@ def admin_edit_ai_provider(
     guard = _guard_provider_page(row, "/admin/ai-providers")
     if guard:
         return guard
+    if base_url.strip():
+        ok, url_msg = validate_provider_endpoint(base_url)
+        if not ok:
+            return redirect_with_toast("/admin/ai-providers", url_msg, "warn", "Invalid endpoint URL")
     _apply_provider_form(
         row, key=row.key, name=display_name, kind=row.kind if row.kind in AI_PROVIDER_KINDS else "llm",
         category="AI", base_url=base_url, model=model, api_key=api_key,
@@ -1165,6 +1502,10 @@ def admin_edit_payment_provider(
     guard = _guard_provider_page(row, "/admin/payment-providers")
     if guard:
         return guard
+    if base_url.strip():
+        ok, url_msg = validate_provider_endpoint(base_url)
+        if not ok:
+            return redirect_with_toast("/admin/payment-providers", url_msg, "warn", "Invalid endpoint URL")
     _apply_provider_form(
         row, key=row.key, name=display_name, kind="payment", category="Payments",
         base_url=base_url, model="", api_key=key_id, config_json=config_json,

@@ -7,7 +7,7 @@
 {% block content %}
 <div class="lf-view" style="display:flex;flex-direction:column;gap:24px;width:100%;">
 
-  {% set sub_status_val = (sub.status.value|default(sub.status)) if sub and sub.status else '' %}
+  {% set sub_status_val = effective_status or (sub.status.value|default(sub.status) if sub and sub.status else '') %}
 
   <!-- CURRENT PLAN STATUS BANNER -->
   <div class="lf-card lf-card-static" style="padding:26px 30px;border:1px solid var(--line);border-radius:22px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:20px;">
@@ -21,8 +21,10 @@
           {{ badge("Active Subscription", kind="ok") }}
         {% elif sub_status_val == 'trialing' %}
           {{ badge("Free Trial", kind="warn") }}
+        {% elif sub_status_val == 'past_due' %}
+          {{ badge("Payment Due — Grace Period", kind="warn") }}
         {% else %}
-          {{ badge("No Active Subscription", kind="bad") }}
+          {{ badge("Access Paused", kind="bad") }}
         {% endif %}
       </div>
       <div style="margin-top:8px;font-size:14px;color:var(--mut);">
@@ -34,20 +36,35 @@
     </div>
 
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      {% if read_only %}
+      <a href="#available-plans" class="lf-btn lf-primary-btn" style="padding:12px 22px;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;text-decoration:none;">Choose a plan</a>
+      {% else %}
       <button type="button" onclick="lfOpenSearchModal()" class="lf-btn lf-primary-btn" style="padding:12px 22px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
         Use credits
       </button>
+      {% endif %}
+      {% if billing and billing.configured and sub and sub.stripe_customer_id %}
+      <form method="post" action="/billing/portal/session" style="margin:0;">
+        <button type="submit" class="lf-btn lf-ghost" style="padding:12px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:13px;min-height:44px;">Manage in Stripe</button>
+      </form>
+      {% endif %}
     </div>
   </div>
 
-  {% if not (billing and billing.configured) %}
+  {% if read_only %}
+  <div class="lf-card lf-card-static" style="padding:16px 20px;border:1px solid var(--bad);border-radius:16px;background:var(--surf);color:var(--fg);font-size:13px;line-height:1.6;">
+    <strong>New searches are paused.</strong> Your trial or subscription is no longer active, but your saved leads remain available. Choose a plan below to continue.
+  </div>
+  {% endif %}
+
+  {% if not (billing and billing.configured) and not (gateways and gateways|length) %}
   <div class="lf-card lf-card-static" style="padding:16px 20px;border:1px solid var(--warn);border-radius:16px;background:var(--surf2);color:var(--fg);font-size:13px;line-height:1.6;">
     <strong>Online payments are not configured yet.</strong> The system admin must add Razorpay or Stripe credentials in Admin &rarr; Gateway Setup before paid plan upgrades can be processed.
   </div>
   {% endif %}
 
   <!-- PLAN CARDS GRID -->
-  <div>
+  <div id="available-plans">
     <h3 style="margin:0 0 16px;font-size:18px;font-weight:700;color:var(--fg);font-family:'Sora',sans-serif;">Available plans</h3>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:22px;">
       {% set plan_list = plans or [] %}
@@ -69,9 +86,11 @@
 
         <div>
           <h3 style="font-size:22px;margin:0;font-weight:700;color:var(--fg);padding-right:100px;">{{ p.name }}</h3>
-          <div style="display:flex;align-items:baseline;gap:6px;margin-top:14px;">
-            <span class="disp" style="font-size:36px;font-weight:700;color:var(--fg);">&#8377;{{ '{:,}'.format(p.price_inr) }}</span>
+          <div style="display:flex;align-items:baseline;gap:6px;margin-top:14px;flex-wrap:wrap;">
+            {% set usd_month = (p.price_usd_monthly or 0)|int %}
+            <span class="disp" style="font-size:36px;font-weight:700;color:var(--fg);">{% if usd_month %}${{ usd_month }}{% elif p.price_inr %}&#8377;{{ '{:,}'.format(p.price_inr) }}{% else %}Custom{% endif %}</span>
             <span style="font-size:14px;color:var(--mut);">/ month</span>
+            {% if (p.price_usd_annual or 0)|int > 0 %}<span style="font-size:12px;color:var(--ok);">or ${{ p.price_usd_annual }}/year (2 months free)</span>{% endif %}
           </div>
 
           <div style="margin-top:16px;padding:12px 16px;border-radius:12px;background:var(--surf2);border:1px solid var(--line);font-size:13px;font-weight:700;color:var(--fg);">
@@ -103,19 +122,23 @@
             </button>
           </form>
           {% elif billing and billing.configured %}
-          <form method="post" action="/billing/checkout" style="margin:0;display:flex;flex-direction:column;gap:8px;">
-            <input type="hidden" name="plan_id" value="{{ p.id }}">
-            {% if gateways and gateways|length > 1 %}
-            <select class="lf-in" name="gateway" aria-label="Payment gateway" style="min-height:40px;">
-              {% for gw in gateways %}
-              <option value="{{ gw.provider }}" {{ 'selected' if gw.provider == billing.provider else '' }}>Pay via {{ gw.provider_name }}</option>
-              {% endfor %}
+          <form method="post" action="/billing/subscribe" style="margin:0;display:flex;flex-direction:column;gap:8px;">
+            <input type="hidden" name="plan_code" value="{{ p.code }}">
+            <input type="hidden" name="gateway" value="stripe">
+            <select class="lf-in" name="interval" aria-label="Billing interval" style="min-height:40px;">
+              <option value="month">Monthly{% if usd_month %} — ${{ usd_month }}{% endif %}</option>
+              {% if (p.price_usd_annual or 0)|int > 0 %}<option value="year">Yearly — ${{ p.price_usd_annual }} (save 2 months)</option>{% endif %}
             </select>
-            {% else %}
-            <input type="hidden" name="gateway" value="{{ billing.provider }}">
-            {% endif %}
             <button type="submit" class="lf-btn lf-primary-btn" style="width:100%;padding:12px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
-              Pay &#8377;{{ '{:,}'.format(p.price_inr) }} &amp; Activate {{ p.name }}
+              Subscribe to {{ p.name }}
+            </button>
+          </form>
+          {% elif gateways and gateways|length %}
+          <form method="post" action="/billing/checkout" style="margin:0;">
+            <input type="hidden" name="plan_id" value="{{ p.id }}">
+            <input type="hidden" name="gateway" value="{{ gateways[0].provider }}">
+            <button type="submit" class="lf-btn lf-primary-btn" style="width:100%;padding:12px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
+              Pay once &amp; activate {{ p.name }}
             </button>
           </form>
           {% else %}
@@ -157,7 +180,7 @@
             <td class="mono" style="padding:12px 14px;font-size:12px;overflow-wrap:anywhere;">{{ pay.provider_payment_id or pay.provider_order_id or pay.id }}</td>
             <td style="padding:12px 14px;font-weight:700;">{{ pay.plan.name if pay.plan else 'Subscription' }}</td>
             <td style="padding:12px 14px;">{{ pay.provider|title }}</td>
-            <td class="mono" style="padding:12px 14px;">&#8377;{{ '{:,}'.format(pay.amount_inr) }}</td>
+            <td class="mono" style="padding:12px 14px;">{{ ('$' if pay.currency == 'USD' else '&#8377;')|safe }}{{ '{:,}'.format(pay.amount_inr) }}</td>
             <td class="mono" style="padding:12px 14px;">{{ pay.credits_granted }}/{{ pay.credits }}</td>
             <td style="padding:12px 14px;font-weight:700;color:{{ 'var(--ok)' if pay.status == 'captured' else ('var(--bad)' if pay.status in ['failed','refunded'] else 'var(--mut)') }};">{{ pay.status }}</td>
           </tr>
@@ -165,6 +188,63 @@
           <tr>
             <td colspan="7" style="padding:24px 14px;text-align:center;color:var(--mut);">No payment transactions yet.</td>
           </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- CREDIT PACKS -->
+  <div class="lf-card lf-card-static" style="padding:22px 24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);">
+    <h3 style="margin:0 0 6px;font-size:18px;color:var(--fg);">Credit packs</h3>
+    <div style="font-size:12px;color:var(--mut);margin-bottom:16px;">Top up credits without changing your subscription. Credits never expire while your workspace is active.</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:16px;">
+      {% for pack in (packages or []) %}
+      <div style="border:1px solid var(--line);border-radius:16px;padding:18px;background:var(--surf2);display:flex;flex-direction:column;gap:10px;">
+        <div style="font-weight:700;color:var(--fg);">{{ pack.name }}</div>
+        <div style="font-size:24px;font-weight:700;color:var(--fg);">${{ pack.price_usd or pack.price_inr }}</div>
+        <div style="font-size:12px;color:var(--mut);line-height:1.5;">{{ pack.description }}</div>
+        {% if (billing and billing.configured) or (gateways and gateways|length) %}
+        <form method="post" action="/billing/credits/checkout" style="margin:0;">
+          <input type="hidden" name="package_id" value="{{ pack.id }}">
+          <input type="hidden" name="gateway" value="{{ 'stripe' if (billing and billing.configured) else gateways[0].provider }}">
+          <button type="submit" class="lf-btn lf-primary-btn" style="width:100%;padding:10px;border:0;border-radius:10px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:13px;min-height:40px;">Buy {{ pack.credits }} credits</button>
+        </form>
+        {% endif %}
+      </div>
+      {% else %}
+      <div style="font-size:13px;color:var(--mut);">No credit packs are configured yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- TAX INVOICES -->
+  <div class="lf-card lf-card-static" style="padding:22px 24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);">
+    <h3 style="margin:0 0 14px;font-size:18px;color:var(--fg);">Tax invoices</h3>
+    <div class="lf-responsive-table">
+      <table style="width:100%;min-width:600px;border-collapse:collapse;font-size:13px;text-align:left;">
+        <thead>
+          <tr style="color:var(--mut);border-bottom:1px solid var(--line);background:var(--surf2);">
+            <th style="padding:10px 14px;">Date</th>
+            <th style="padding:10px 14px;">Invoice</th>
+            <th style="padding:10px 14px;">Total</th>
+            <th style="padding:10px 14px;">Tax</th>
+            <th style="padding:10px 14px;">Status</th>
+            <th style="padding:10px 14px;">PDF</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for inv in (invoices or []) %}
+          <tr class="lf-row" style="border-top:1px solid var(--line);color:var(--fg);">
+            <td class="mono" style="padding:10px 14px;">{{ inv.created_at.strftime('%b %d, %Y') if inv.created_at else '—' }}</td>
+            <td class="mono" style="padding:10px 14px;">{{ inv.number or inv.provider_invoice_id }}</td>
+            <td class="mono" style="padding:10px 14px;">{{ inv.currency }} {{ '{:,}'.format((inv.total_minor or 0) / 100) }}</td>
+            <td class="mono" style="padding:10px 14px;">{{ '{:,}'.format((inv.tax_minor or 0) / 100) }}</td>
+            <td style="padding:10px 14px;font-weight:700;">{{ inv.status }}</td>
+            <td style="padding:10px 14px;">{% if inv.pdf_url %}<a href="{{ inv.pdf_url }}" target="_blank" rel="noopener noreferrer">Download</a>{% else %}—{% endif %}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" style="padding:20px 14px;text-align:center;color:var(--mut);">No invoices yet.</td></tr>
           {% endfor %}
         </tbody>
       </table>

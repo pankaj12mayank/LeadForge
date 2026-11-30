@@ -7,17 +7,28 @@
 {% block content %}
 <div class="lf-view" style="display:flex;flex-direction:column;gap:20px;">
 
+  {% if active_search %}
+  <div class="lf-card lf-card-static" style="padding:14px 20px;border:1px solid var(--acc);border-radius:16px;background:var(--surf);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+    <div style="font-size:13px;color:var(--fg);">
+      <span class="mono" style="font-size:11px;font-weight:700;color:var(--acc);text-transform:uppercase;margin-right:8px;">Scoped to search #{{ active_search.id }}</span>
+      <strong>{{ active_search.query }}</strong>
+    </div>
+    <a href="/leads" class="lf-btn lf-ghost" style="padding:6px 12px;border:1px solid var(--line);border-radius:9px;font-size:12px;font-weight:700;min-height:32px;">Show all leads</a>
+  </div>
+  {% endif %}
+
   <!-- FILTER & SEARCH TOOLBAR -->
   <div class="lf-card lf-card-static" style="padding:18px 24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;">
     <form id="leads-filter-form" method="get" action="/leads"
           hx-get="/leads" hx-target="#leads-table-container" hx-select="#leads-table-container" hx-push-url="true"
           style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between;">
+      {% if search_id %}<input type="hidden" name="search_id" value="{{ search_id }}">{% endif %}
 
       <!-- Search Input -->
-      <div style="flex:1 1 260px;min-width:0;position:relative;">
+      <div style="flex:1 1 240px;min-width:0;position:relative;">
         <label for="lead-search-q" class="sr-only">Search leads</label>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--mut);pointer-events:none;"><circle cx="11" cy="11" r="8"></circle><path d="M21 21l-4.3-4.3"></path></svg>
-        <input id="lead-search-q" type="search" name="q" value="{{ q }}" placeholder="Search by name, company, email…"
+        <input id="lead-search-q" type="search" name="q" value="{{ q }}" placeholder="Search by name, company, title, domain, email…"
           class="lf-in"
           hx-get="/leads" hx-trigger="input changed delay:350ms, search"
           hx-target="#leads-table-container" hx-select="#leads-table-container"
@@ -44,13 +55,23 @@
           <option value="disqualified" {% if status == 'disqualified' %}selected{% endif %}>Disqualified</option>
         </select>
 
+        {% if available_sources %}
+        <select name="source" aria-label="Filter by source" class="lf-in" onchange="htmx.trigger('#leads-filter-form', 'submit')"
+          style="padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;min-height:44px;cursor:pointer;">
+          <option value="">All Sources</option>
+          {% for src_name in available_sources %}
+          <option value="{{ src_name }}" {% if source == src_name %}selected{% endif %}>{{ src_name }}</option>
+          {% endfor %}
+        </select>
+        {% endif %}
+
         <select name="sort" aria-label="Sort leads" class="lf-in" onchange="htmx.trigger('#leads-filter-form', 'submit')"
           style="padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;min-height:44px;cursor:pointer;">
           <option value="score" {% if sort == 'score' %}selected{% endif %}>Sort by Score</option>
           <option value="date" {% if sort == 'date' %}selected{% endif %}>Sort by Date</option>
         </select>
 
-        {% if q or tier or status %}
+        {% if q or tier or status or source or search_id %}
         <a href="/leads" class="lf-btn lf-ghost" style="padding:10px 12px;border:1px solid var(--line);border-radius:12px;font-size:13px;font-weight:700;min-height:44px;text-decoration:none;color:var(--mut);">
           Clear
         </a>
@@ -58,12 +79,13 @@
       </div>
 
       <!-- Export Actions -->
+      {% set exp_qs = ('&search_id=' ~ search_id if search_id else '') ~ ('&q=' ~ q|urlencode if q else '') ~ ('&tier=' ~ tier if tier else '') ~ ('&status=' ~ status if status else '') ~ ('&source=' ~ source if source else '') %}
       <div style="display:flex;align-items:center;gap:8px;">
-        <a href="/leads/export?fmt=csv" class="lf-btn lf-ghost" style="padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-size:13px;font-weight:700;min-height:44px;text-decoration:none;">
+        <a href="/leads/export?fmt=csv{{ exp_qs }}" class="lf-btn lf-ghost" style="padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-size:13px;font-weight:700;min-height:44px;text-decoration:none;">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
           CSV
         </a>
-        <a href="/leads/export?fmt=xlsx" class="lf-btn lf-ghost" style="padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-size:13px;font-weight:700;min-height:44px;text-decoration:none;">
+        <a href="/leads/export?fmt=xlsx{{ exp_qs }}" class="lf-btn lf-ghost" style="padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-size:13px;font-weight:700;min-height:44px;text-decoration:none;">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
           Excel
         </a>

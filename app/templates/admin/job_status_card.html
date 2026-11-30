@@ -1,0 +1,124 @@
+{# HTMX Status Fragment for Admin Job #{{ job.id }} #}
+{% set summary = summary if summary is defined else (job.result_summary or {}) %}
+{% set deliv_cnt = delivered_count if delivered_count is defined else (summary.get('delivered') or 0) %}
+
+<div style="display:flex;flex-direction:column;gap:20px;">
+  <div class="lf-card lf-card-static" style="padding:24px 28px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;border-bottom:1px solid var(--line);padding-bottom:16px;">
+      <div>
+        <div style="font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;">Execution Pipeline</div>
+        <div style="font-size:19px;font-weight:700;color:var(--fg);margin-top:2px;">
+          {% if is_done %}Completed
+          {% elif is_failed %}Failed
+          {% elif is_running %}Running Step {{ step_num }}/6&hellip;
+          {% else %}Queued for Worker{% endif %}
+        </div>
+      </div>
+      <span class="lf-badge">
+        <span class="dot {{ 'lf-dot' if is_running else '' }}" style="background:{{ 'var(--ok)' if is_done else ('var(--bad)' if is_failed else ('var(--acc2)' if is_running else 'var(--warn)')) }};"></span>
+        <span style="font-weight:700;color:var(--fg);">{{ 'Done' if is_done else ('Failed' if is_failed else ('Running' if is_running else 'Queued')) }}</span>
+      </span>
+    </div>
+
+    {% set step_names = ['Planning', 'Searching', 'Merging', 'Enriching', 'Scoring', 'Complete'] %}
+    <div style="margin-top:22px;">
+      <div class="lf-job-steps">
+        {% for s in step_names %}
+        {% set idx = loop.index %}
+        {% set done_step = (idx < step_num or is_done) %}
+        {% set active_step = (idx == step_num and not is_done and not is_failed) %}
+        <div style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;">
+          <div style="width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;
+            background:{{ 'var(--ok)' if done_step else ('var(--acc)' if active_step else 'var(--surf2)') }};
+            color:{{ 'var(--okfg)' if done_step else ('var(--accfg)' if active_step else 'var(--mut)') }};
+            border:2px solid {{ 'var(--ok)' if done_step else ('var(--acc)' if active_step else 'var(--line)') }};">
+            {% if done_step %}&#10003;{% else %}{{ idx }}{% endif %}
+          </div>
+          <span style="font-size:12px;font-weight:{{ '700' if active_step else '600' }};color:{{ 'var(--fg)' if active_step or done_step else 'var(--mut)' }};">{{ s }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div style="margin-top:22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;">
+      <div style="padding:12px 14px;border-radius:12px;background:var(--surf2);border:1px solid var(--line);">
+        <div style="font-size:11px;color:var(--mut);font-weight:700;">TARGET</div>
+        <div class="mono" style="font-size:20px;font-weight:700;color:var(--fg);margin-top:3px;">{{ summary.get('target_count', 10) }}</div>
+      </div>
+      <div style="padding:12px 14px;border-radius:12px;background:var(--surf2);border:1px solid var(--line);">
+        <div style="font-size:11px;color:var(--mut);font-weight:700;">COLLECTED</div>
+        <div class="mono" style="font-size:20px;font-weight:700;color:var(--fg);margin-top:3px;">{{ summary.get('collected', 0) }}</div>
+      </div>
+      <div style="padding:12px 14px;border-radius:12px;background:var(--surf2);border:1px solid var(--line);">
+        <div style="font-size:11px;color:var(--mut);font-weight:700;">DEDUPED</div>
+        <div class="mono" style="font-size:20px;font-weight:700;color:var(--fg);margin-top:3px;">{{ summary.get('deduplicated', 0) }}</div>
+      </div>
+      <div style="padding:12px 14px;border-radius:12px;background:var(--surf2);border:1px solid var(--line);">
+        <div style="font-size:11px;color:var(--mut);font-weight:700;">DELIVERED</div>
+        <div class="mono" style="font-size:20px;font-weight:700;color:{{ 'var(--ok)' if is_done else 'var(--fg)' }};margin-top:3px;">{{ deliv_cnt }}</div>
+      </div>
+      <div style="padding:12px 14px;border-radius:12px;background:var(--surf2);border:1px solid var(--line);">
+        <div style="font-size:11px;color:var(--mut);font-weight:700;">CREDITS USED</div>
+        <div class="mono" style="font-size:20px;font-weight:700;color:var(--fg);margin-top:3px;">{{ summary.get('credits_used', 0) }}</div>
+      </div>
+    </div>
+
+    {% if is_failed and job.error %}
+    <div style="margin-top:16px;padding:14px;border-radius:12px;background:rgba(180,35,24,0.08);border:1px solid var(--bad);color:var(--bad);font-size:13px;">
+      <strong>Error:</strong> <span class="mono">{{ job.error }}</span>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if is_done and delivered_leads %}
+  <div class="lf-card lf-card-static" style="border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);overflow:hidden;">
+    <div style="padding:16px 22px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+      <div>
+        <h3 style="margin:0;font-size:17px;font-weight:700;color:var(--fg);">Delivered leads ({{ deliv_cnt }})</h3>
+        <div style="font-size:12px;color:var(--mut);margin-top:2px;">Sorted by AI fit score</div>
+      </div>
+      {% if job.search_id %}
+      <div style="display:flex;gap:8px;align-items:center;">
+        <a href="/admin/lead-search/export?fmt=csv&search_id={{ job.search_id }}" class="lf-btn lf-ghost" style="padding:6px 12px;border:1px solid var(--line);border-radius:9px;font-size:12px;font-weight:700;min-height:34px;">CSV</a>
+        <a href="/admin/lead-search?search_id={{ job.search_id }}" class="lf-link" style="color:var(--acc);font-weight:700;font-size:13px;">Filter in Lead Explorer &rarr;</a>
+      </div>
+      {% endif %}
+    </div>
+    <div style="overflow-x:auto;">
+      <table style="width:100%;min-width:680px;border-collapse:collapse;text-align:left;font-size:14px;">
+        <thead>
+          <tr style="background:var(--surf2);border-bottom:1px solid var(--line);">
+            <th style="padding:11px 16px;font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;">Score</th>
+            <th style="padding:11px 14px;font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;">Lead</th>
+            <th style="padding:11px 14px;font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;">Company &amp; Title</th>
+            <th style="padding:11px 14px;font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;">Email</th>
+            <th style="padding:11px 16px;font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;">Source</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for l in delivered_leads %}
+          {% set sc = l.score or 0 %}
+          <tr class="lf-row" style="border-bottom:1px solid var(--line);">
+            <td style="padding:12px 16px;"><span class="mono" style="font-weight:700;color:{{ 'var(--ok)' if sc >= 80 else ('var(--acc2)' if sc >= 60 else 'var(--mut)') }};">{{ sc }}</span></td>
+            <td style="padding:12px 14px;">
+              <div style="font-weight:700;color:var(--fg);">{{ l.name or 'Unknown' }}</div>
+              {% if l.linkedin_url %}<a href="{{ l.linkedin_url }}" target="_blank" rel="noopener" class="mono lf-link" style="font-size:11px;color:var(--acc2);">LinkedIn &nearr;</a>{% endif %}
+            </td>
+            <td style="padding:12px 14px;">
+              <div style="font-weight:600;color:var(--fg);">{{ l.title or 'Executive' }}</div>
+              <div style="font-size:12px;color:var(--mut);">{{ l.company or l.domain or '—' }}</div>
+            </td>
+            <td class="mono" style="padding:12px 14px;font-size:13px;color:var(--fg);">{{ l.email or '—' }}</td>
+            <td class="mono" style="padding:12px 16px;font-size:12px;color:var(--mut);">{{ l.source or '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+{% if not is_done and not is_failed %}
+<div hx-get="/admin/jobs/{{ job.id }}/status" hx-trigger="every 2s" hx-target="#admin-job-status-container" hx-swap="innerHTML"></div>
+{% endif %}

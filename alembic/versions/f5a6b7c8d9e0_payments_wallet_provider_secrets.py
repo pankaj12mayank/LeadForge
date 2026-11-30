@@ -64,7 +64,6 @@ def upgrade():
         sa.ForeignKeyConstraint(['org_id'], ['organizations.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['package_id'], ['credit_packages.id'], ondelete='SET NULL'),
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('idempotency_key'),
     )
     for column in ('org_id', 'provider_order_id', 'provider_payment_id', 'status', 'created_at'):
         op.create_index(op.f(f'ix_payments_{column}'), 'payments', [column], unique=False)
@@ -80,7 +79,6 @@ def upgrade():
     op.create_index(op.f('ix_credit_ledger_payment_id'), 'credit_ledger', ['payment_id'], unique=False)
     op.create_index(op.f('ix_credit_ledger_idempotency_key'), 'credit_ledger', ['idempotency_key'], unique=True)
     op.create_index(op.f('ix_credit_ledger_created_at'), 'credit_ledger', ['created_at'], unique=False)
-    op.create_unique_constraint('uq_credit_ledger_idempotency', 'credit_ledger', ['idempotency_key'])
 
     op.execute(
         """
@@ -96,7 +94,6 @@ def upgrade():
 
 def downgrade():
     op.execute("DELETE FROM credit_packages WHERE code IN ('starter_pack', 'growth_pack', 'scale_pack')")
-    op.drop_constraint('uq_credit_ledger_idempotency', 'credit_ledger', type_='unique')
     op.drop_index(op.f('ix_credit_ledger_created_at'), table_name='credit_ledger')
     op.drop_index(op.f('ix_credit_ledger_idempotency_key'), table_name='credit_ledger')
     op.drop_index(op.f('ix_credit_ledger_payment_id'), table_name='credit_ledger')

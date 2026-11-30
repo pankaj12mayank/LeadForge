@@ -6,7 +6,7 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal, get_db
-from app.models import Membership, OrgRole, Role, User
+from app.models import Membership, OrgRole, User
 
 
 def _role(user: User | None) -> str:
@@ -29,13 +29,17 @@ def _get_current_user(request: Request, db: Session) -> User | None:
     token = request.cookies.get("session")
     if not token:
         return None
-    from app.auth.security import read_session_token
+    from app.auth.security import read_session_payload, read_session_token
 
     uid = read_session_token(token)
     if not uid:
         return None
+    payload = read_session_payload(token)
+    version = int(payload.get("sv", 0) or 0)
     user = db.get(User, uid)
     if not user or not user.is_active:
+        return None
+    if int(user.session_version or 0) != version:
         return None
     return user
 

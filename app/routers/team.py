@@ -135,7 +135,9 @@ def add_team_member(
         db.add(target)
         db.flush()
     elif not target.is_active:
-        target.is_active = True
+        return redirect_with_toast(
+            "/team", "That account is disabled. Ask an administrator to reactivate it.", "warn", "Account disabled"
+        )
 
     existing = db.query(Membership).filter(
         Membership.org_id == org_id,
@@ -181,11 +183,8 @@ def remove_team_member(
     if membership.user_id == user.id:
         return redirect_with_toast("/team", "Use another owner account.", "warn", "Cannot remove yourself")
 
-    uid = membership.user_id
     db.delete(membership)
-    if db.query(Membership).filter(Membership.user_id == uid).count() == 0:
-        target = db.get(User, uid)
-        if target:
-            target.is_active = False
+    # Membership revocation is workspace-scoped. Never disable a global account
+    # because one tenant removed it.
     db.commit()
     return redirect_with_toast("/team", "Their workspace access has been revoked.", "ok", "Member removed")

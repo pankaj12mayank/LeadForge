@@ -45,7 +45,22 @@ def _safe_base_url(value: str | None) -> str | None:
     return value.rstrip("/")
 
 
-def validate_external_url(value: str | None, *, allow_http: bool = False) -> tuple[bool, str]:
+def validate_provider_endpoint(value: str | None) -> tuple[bool, str]:
+    """Local HTTP endpoints are only allowed for dev Ollama-style providers."""
+    dev_local = settings.APP_ENV == "dev"
+    return validate_external_url(
+        value,
+        allow_http=dev_local,
+        allow_private=dev_local,
+    )
+
+
+def validate_external_url(
+    value: str | None,
+    *,
+    allow_http: bool = False,
+    allow_private: bool = False,
+) -> tuple[bool, str]:
     """Validate an external provider endpoint against SSRF and unsafe schemes."""
     raw = (value or "").strip()
     if not raw:
@@ -53,25 +68,41 @@ def validate_external_url(value: str | None, *, allow_http: bool = False) -> tup
     parsed = urlparse(raw)
     allowed_schemes = {"https", "http"} if allow_http else {"https"}
     if parsed.scheme not in allowed_schemes:
-        return False, "Only HTTPS URLs are allowed for external lead sources."
+        return False, "Only HTTPS URLs are allowed for external provider endpoints."
     if not parsed.hostname or parsed.username or parsed.password:
         return False, "Invalid endpoint URL."
+    if allow_private:
+        return True, raw.rstrip("/")
     host = parsed.hostname.lower().strip(".")
-    if host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"} or host.endswith((".local", ".internal", ".localhost")):
+    if host in {"localhost", "127.0.0.1", "::1"} or host.endswith((".local", ".internal", ".localhost")):
         return False, "Private or local network hostnames are blocked."
     try:
         ip = ipaddress.ip_address(host)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+        if (
+            ip.is_unspecified
+            or ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_reserved
+            or ip.is_multicast
+        ):
             return False, "Private or reserved IP addresses are blocked."
     except ValueError:
         try:
             for info in socket.getaddrinfo(host, None):
                 ip_str = info[4][0]
                 ip = ipaddress.ip_address(ip_str)
-                if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+                if (
+                    ip.is_unspecified
+                    or ip.is_private
+                    or ip.is_loopback
+                    or ip.is_link_local
+                    or ip.is_reserved
+                    or ip.is_multicast
+                ):
                     return False, "Endpoint resolves to a blocked private/local IP."
         except OSError:
-            # DNS resolution may be unavailable in offline test environments; allow valid public hostnames.
+            # DNS may be unavailable in offline test environments; allow valid public hostnames.
             pass
     return True, raw.rstrip("/")
 
@@ -81,6 +112,9 @@ def fetch_models(db, row: ProviderConfig) -> list[str]:
     snapshot = resolve_provider(db, row.key)
     base_url = _safe_base_url(snapshot.base_url)
     if not base_url:
+        return []
+    ok, _ = validate_provider_endpoint(base_url)
+    if not ok:
         return []
     headers = {"User-Agent": UA, "Accept": "application/json"}
     if snapshot.api_key:
@@ -111,6 +145,10 @@ def test_provider(db, row: ProviderConfig) -> tuple[bool, str]:
     secret = snapshot.api_key
     config = snapshot.config
     base_url = _safe_base_url(snapshot.base_url)
+    if base_url:
+        ok, message = validate_provider_endpoint(base_url)
+        if not ok:
+            return False, message
 
     needs_key = provider_requires_key(row)
     if needs_key and not secret and not config.get("host"):

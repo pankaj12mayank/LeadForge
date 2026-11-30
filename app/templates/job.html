@@ -3,18 +3,35 @@
 {% block title %}Job #{{ job.id }} — LeadForge{% endblock %}
 
 {% block content %}
-<div class="lf-view" style="display:flex;flex-direction:column;gap:24px;width:100%;">
+{% set st = (job.status.value|default(job.status))|string %}
+{% set target_cnt = (job.result_summary or {}).target_count or 10 %}
+<div class="lf-view" style="display:flex;flex-direction:column;gap:22px;width:100%;">
 
   <!-- Breadcrumb & Top Bar -->
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-    <div style="display:flex;align-items:center;gap:10px;">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
       <a href="/searches" class="lf-link" style="color:var(--mut);font-weight:700;font-size:14px;">&larr; All Searches</a>
       <span style="color:var(--line);">&bull;</span>
       <span class="mono" style="font-weight:700;color:var(--fg);font-size:14px;">Job #{{ job.id }}</span>
     </div>
 
-    <div style="display:flex;align-items:center;gap:10px;">
-      <a href="/leads" class="lf-btn lf-ghost" style="padding:9px 16px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-size:13px;font-weight:700;min-height:40px;text-decoration:none;">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      {% if job.search_id %}
+      <form method="post" action="/searches/{{ job.search_id }}/rerun" style="margin:0;">
+        <input type="hidden" name="target_count" value="{{ target_cnt }}">
+        <button type="submit" class="lf-btn lf-ghost" style="padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surf);color:var(--fg);font-size:13px;font-weight:700;min-height:38px;">
+          Re-run search
+        </button>
+      </form>
+      {% endif %}
+      {% if st == 'queued' %}
+      <form method="post" action="/jobs/{{ job.id }}/cancel" style="margin:0;">
+        <button type="submit" class="lf-btn lf-btn-ghost-danger" style="padding:8px 14px;border-radius:10px;font-size:13px;font-weight:700;min-height:38px;">
+          Cancel queued job
+        </button>
+      </form>
+      {% endif %}
+      <a href="/leads{{ '?search_id=' ~ job.search_id if job.search_id else '' }}" class="lf-btn lf-primary-btn" style="padding:8px 16px;border-radius:10px;font-size:13px;font-weight:700;min-height:38px;text-decoration:none;">
         View Leads
       </a>
     </div>
@@ -22,14 +39,30 @@
 
   <!-- Job Details Summary Card -->
   <div class="lf-card" style="padding:24px 28px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);box-sizing:border-box;">
-    <div style="font-size:12px;color:var(--mut);font-weight:700;text-transform:uppercase;letter-spacing:0.04em;">Target Query</div>
-    <div style="font-size:18px;font-weight:700;color:var(--fg);margin-top:6px;line-height:1.4;">
-      {{ job.search.query if job.search else 'Natural language search query' }}
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
+      <div>
+        <div style="font-size:12px;color:var(--mut);font-weight:700;text-transform:uppercase;letter-spacing:0.04em;">Target Query</div>
+        <div style="font-size:19px;font-weight:700;color:var(--fg);margin-top:6px;line-height:1.4;">
+          {{ job.search.query if job.search else ((job.result_summary or {}).query or 'Natural language search query') }}
+        </div>
+      </div>
+      {% if job.search and job.search.plan_json %}
+      <div style="display:flex;flex-wrap:wrap;gap:6px;">
+        {% for fk, fv in job.search.plan_json.items() %}
+          {% if fv %}
+          <span class="mono" style="font-size:11px;padding:4px 9px;border-radius:8px;background:var(--surf2);border:1px solid var(--line);color:var(--fg);">{{ fk }}: {{ fv }}</span>
+          {% endif %}
+        {% endfor %}
+      </div>
+      {% endif %}
     </div>
 
     <div style="margin-top:16px;display:flex;flex-wrap:wrap;gap:20px;font-size:13px;color:var(--mut);padding-top:14px;border-top:1px solid var(--line);">
       <div>Created: <span class="mono" style="color:var(--fg);font-weight:600;">{{ job.created_at.strftime('%d %b %Y, %H:%M UTC') if job.created_at else '-' }}</span></div>
-      <div>Target: <span class="mono" style="color:var(--fg);font-weight:600;">{{ (job.result_summary or {}).target_count or 10 }} leads</span></div>
+      {% if creator is defined and creator %}
+      <div>Launched by: <span style="color:var(--fg);font-weight:600;">{{ creator.name or creator.email }}</span></div>
+      {% endif %}
+      <div>Target: <span class="mono" style="color:var(--fg);font-weight:600;">{{ target_cnt }} leads</span></div>
       <div>Type: <span class="mono" style="color:var(--fg);font-weight:600;">{{ job.type or 'search' }}</span></div>
       {% if job.attempts %}
       <div>Attempts: <span class="mono" style="color:var(--fg);font-weight:600;">{{ job.attempts }}</span></div>
@@ -37,12 +70,11 @@
     </div>
   </div>
 
-  <!-- HTMX Dynamic Status & Step Progress Container -->
+  <!-- HTMX Dynamic Status & Step Progress + Delivered Leads Container -->
   <div id="job-status-container"
        hx-get="/jobs/{{ job.id }}/status"
        hx-trigger="load"
        hx-swap="innerHTML">
-    <!-- Initial Skeleton while loading first state -->
     <div class="lf-card" style="padding:36px;border:1px solid var(--line);border-radius:22px;background:var(--surf);text-align:center;">
       <div class="lf-skel" style="height:24px;width:200px;margin:0 auto 16px;border-radius:8px;"></div>
       <div class="lf-skel" style="height:12px;width:320px;margin:0 auto 24px;border-radius:6px;"></div>

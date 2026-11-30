@@ -1,22 +1,24 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 from contextlib import asynccontextmanager
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from pathlib import Path
 from app.auth.deps import is_system_owner
+from app.auth.security import verify_csrf_token
 from app.config import settings
 from app.db import SessionLocal
-from app.models import *  # noqa: F401
+from app.models import *  # noqa: F401,F403
 from app.services.cms import get_cms
 from app.services.markdown import render_markdown
 from app.services.seo import json_ld as build_json_ld
@@ -31,6 +33,27 @@ def _safe_redirect_target(request: Request) -> str:
         return "/"
     safe = parsed.path or "/"
     return safe + ("?" + parsed.query if parsed.query else "")
+
+
+def _csrf_allowed(request: Request) -> bool:
+    """Same-origin check plus optional signed double-submit token verification."""
+    session = request.cookies.get("session", "")
+    token = request.headers.get("x-csrf-token")
+    if token and not verify_csrf_token(token, session):
+        return False
+
+    origin = request.headers.get("origin")
+    if origin:
+        parsed = urlparse(origin)
+        return parsed.netloc == request.url.netloc and parsed.scheme == request.url.scheme
+
+    referer = request.headers.get("referer")
+    if referer:
+        parsed = urlparse(referer)
+        return parsed.netloc == request.url.netloc
+
+    # No browser origin/referer and no explicit token: reject mutating session requests.
+    return False
 
 
 _APP_DIR = Path(__file__).resolve().parent
@@ -100,10 +123,13 @@ async def lifespan(app: FastAPI):
     global _worker_thread, _worker_stop
     logging.basicConfig(level=settings.LOG_LEVEL.upper())
 
-    from app.db import ensure_schema_updates
-    from app.worker import run_forever
+    # Tests and dedicated-worker deployments must not run an embedded worker
+    # inside the web process: leaked threads hold DB locks and cause deadlocks.
+    if os.getenv("LF_DISABLE_EMBEDDED_WORKER", "").strip().lower() in {"1", "true", "yes"}:
+        yield
+        return
 
-    ensure_schema_updates()
+    from app.worker import run_forever
 
     _worker_stop = threading.Event()
     _worker_thread = threading.Thread(
@@ -123,6 +149,25 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)
+
+    @app.middleware("http")
+    async def csrf_guard(request: Request, call_next):
+        path = request.url.path
+        exempt = (
+            not settings.CSRF_ENFORCE
+            or request.method in {"GET", "HEAD", "OPTIONS", "TRACE"}
+            or path.startswith("/api/")
+            or path.startswith("/billing/webhook")
+            or path in {"/healthz", "/readyz"}
+            or not request.cookies.get("session")
+        )
+        if exempt or _csrf_allowed(request):
+            return await call_next(request)
+        return JSONResponse(
+            {"detail": "CSRF verification failed"},
+            status_code=403,
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.get("/healthz", response_class=PlainTextResponse)
     async def healthz():

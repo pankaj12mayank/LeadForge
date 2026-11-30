@@ -1,0 +1,10 @@
+line-length = 120
+
+[lint]
+# Baseline gate: syntax errors and real pyflakes problems only.
+# Style-only rules are intentionally out of scope for the audit gate.
+select = ["E9", "F"]
+
+[lint.per-file-ignores]
+"tests/*" = ["F401", "F403", "F841"]
+"app/**/__init__.py" = ["F401", "F403"]
