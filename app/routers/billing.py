@@ -18,6 +18,11 @@ from app.models import (
 from app.responses import redirect_with_toast
 from app.services import billing_state, payments as payments_service
 from app.services import wallet as wallet_service
+from app.services.plan_catalog import (
+    CONTACT_SALES_PLAN_CODE,
+    RECOMMENDED_PLAN_CODE,
+    active_plans,
+)
 
 log = logging.getLogger("leadforge.billing")
 
@@ -66,9 +71,7 @@ def billing_portal(
     entitlement = billing_state.entitlements(org_id, db)
     sub = entitlement["subscription"]
     plan = entitlement["plan"]
-    plans = db.query(Plan).order_by(
-        Plan.price_usd_monthly.asc(), Plan.price_inr.asc(), Plan.id.asc()
-    ).all()
+    plans = active_plans(db)
     packages = (
         db.query(CreditPackage)
         .filter(
@@ -104,6 +107,8 @@ def billing_portal(
         sub=sub,
         plan=plan,
         plans=plans,
+        recommended_plan_code=RECOMMENDED_PLAN_CODE,
+        contact_sales_plan_code=CONTACT_SALES_PLAN_CODE,
         packages=packages,
         invoices=invoices,
         entitlement=entitlement,
@@ -134,9 +139,13 @@ def subscribe(
     db: Session = Depends(get_db),
 ):
     """Start a Stripe subscription; keep Razorpay and free-plan paths additive."""
-    plan = db.query(Plan).filter(Plan.code == plan_code).first()
-    if not plan:
-        return redirect_with_toast("/billing/portal", "That plan was not found.", "warn", "Plan unavailable")
+    plan = db.query(Plan).filter(Plan.code == plan_code, Plan.is_active.is_(True)).first()
+    if not plan or plan.code == CONTACT_SALES_PLAN_CODE:
+        message = (
+            "Enterprise uses custom pricing. Contact sales to activate it."
+            if plan else "That plan was not found."
+        )
+        return redirect_with_toast("/billing/portal", message, "warn", "Plan unavailable")
     paid = int(plan.price_usd_monthly or 0) > 0 or int(plan.price_inr or 0) > 0
     if not paid:
         sub = billing_state.current_subscription(db, org_id)
@@ -222,7 +231,7 @@ def credit_checkout(
     db: Session = Depends(get_db),
 ):
     plan = db.get(Plan, plan_id)
-    if not plan:
+    if not plan or not plan.is_active or plan.code == CONTACT_SALES_PLAN_CODE:
         return redirect_with_toast(
             "/billing/portal", "That subscription plan is not available.", "warn", "Checkout unavailable"
         )

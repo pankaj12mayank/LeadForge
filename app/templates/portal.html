@@ -76,11 +76,11 @@
 
       {% for p in plan_list %}
       {% set is_current = (plan and plan.code == p.code and sub_status_val == 'active') %}
-      {% set is_pro = (p.code == 'pro') %}
+      {% set is_recommended = (p.code == recommended_plan_code) %}
       <div class="lf-card" style="padding:30px;border:1px solid {{ 'var(--acc)' if is_current else 'var(--line)' }};border-radius:24px;background:var(--surf);box-shadow:{{ 'var(--shadow-h)' if is_current else 'var(--shadow)' }};display:flex;flex-direction:column;justify-content:space-between;gap:24px;position:relative;">
         {% if is_current %}
         <span style="position:absolute;top:18px;right:18px;padding:4px 10px;border-radius:999px;background:var(--acc);color:var(--accfg);font-size:11px;font-weight:700;">CURRENT PLAN</span>
-        {% elif is_pro %}
+        {% elif is_recommended %}
         <span style="position:absolute;top:18px;right:18px;padding:4px 10px;border-radius:999px;background:var(--surf2);color:var(--acc);border:1px solid var(--line);font-size:11px;font-weight:700;">POPULAR</span>
         {% endif %}
 
@@ -104,7 +104,7 @@
             <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> CSV &amp; Excel exports</li>
             {% if f.opener or f.openers %}<li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> AI outreach openers</li>{% endif %}
             {% if f.api_access or f.api %}<li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> REST API access</li>{% endif %}
-            {% if f.saved_searches or is_pro %}<li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Saved recurring searches</li>{% endif %}
+            {% if f.saved_searches or is_recommended %}<li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Saved recurring searches</li>{% endif %}
             <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Up to {{ p.seats }} team seat{{ 's' if p.seats != 1 else '' }}</li>
           </ul>
         </div>
@@ -114,13 +114,11 @@
           <button type="button" disabled class="lf-btn" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--mut);font-weight:700;font-size:14px;min-height:44px;cursor:default;">
             Active on this plan
           </button>
-          {% elif (p.price_inr or 0) <= 0 %}
-          <form method="post" action="/billing/subscribe" style="margin:0;" data-lf-confirm="Activate {{ p.name }} plan?" data-lf-confirm-title="Activate plan">
-            <input type="hidden" name="plan_code" value="{{ p.code }}">
-            <button type="submit" class="lf-btn lf-primary-btn" style="width:100%;padding:12px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
-              Activate {{ p.name }}
-            </button>
-          </form>
+          {% elif p.code == contact_sales_plan_code %}
+          <a href="mailto:{{ settings.SALES_EMAIL }}?subject=LeadForge%20Enterprise%20plan"
+             class="lf-btn lf-primary-btn" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;">
+            Contact sales
+          </a>
           {% elif billing and billing.configured %}
           <form method="post" action="/billing/subscribe" style="margin:0;display:flex;flex-direction:column;gap:8px;" data-lf-confirm="Subscribe to {{ p.name }}? You will be redirected to secure checkout." data-lf-confirm-title="Confirm subscription">
             <input type="hidden" name="plan_code" value="{{ p.code }}">

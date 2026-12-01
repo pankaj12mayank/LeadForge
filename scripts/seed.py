@@ -29,6 +29,7 @@ PLANS = [
     {
         "code": "starter",
         "name": "Starter",
+        "sort_order": 1,
         "price_usd_monthly": 29,
         "price_usd_annual": 290,
         "price_inr": 2499,
@@ -48,6 +49,7 @@ PLANS = [
     {
         "code": "growth",
         "name": "Growth",
+        "sort_order": 2,
         "price_usd_monthly": 99,
         "price_usd_annual": 990,
         "price_inr": 8999,
@@ -67,6 +69,7 @@ PLANS = [
     {
         "code": "scale",
         "name": "Scale",
+        "sort_order": 3,
         "price_usd_monthly": 249,
         "price_usd_annual": 2490,
         "price_inr": 19999,
@@ -86,6 +89,7 @@ PLANS = [
     {
         "code": "enterprise",
         "name": "Enterprise",
+        "sort_order": 4,
         "price_usd_monthly": 0,
         "price_usd_annual": 0,
         "price_inr": 0,
@@ -119,6 +123,8 @@ def seed_plans(db: Session) -> None:
             if settings.is_prod and not overwrite:
                 continue
             existing.name = p["name"]
+            existing.sort_order = p["sort_order"]
+            existing.is_active = True
             existing.price_inr = p["price_inr"]
             existing.price_usd_monthly = p["price_usd_monthly"]
             existing.price_usd_annual = p["price_usd_annual"]
@@ -127,6 +133,11 @@ def seed_plans(db: Session) -> None:
             existing.features = p["features"]
         else:
             db.add(Plan(**p))
+
+    legacy_pro = db.query(Plan).filter(Plan.code == "pro").first()
+    if legacy_pro:
+        legacy_pro.is_active = False
+        legacy_pro.sort_order = 99
 
     for pack in CREDIT_PACKAGES:
         existing = db.query(CreditPackage).filter(CreditPackage.code == pack["code"]).first()
@@ -206,10 +217,7 @@ def seed_demo_tenant(db: Session) -> None:
         else:
             db.add(Membership(org_id=org.id, user_id=user.id, role=role))
 
-    plan = (
-        db.query(Plan).filter(Plan.code == "growth").first()
-        or db.query(Plan).filter(Plan.code == "pro").first()
-    )
+    plan = db.query(Plan).filter(Plan.code == "growth").first()
     if plan and not db.query(Subscription).filter(Subscription.org_id == org.id).first():
         db.add(Subscription(org_id=org.id, plan_id=plan.id, status=SubStatus.active))
     db.commit()

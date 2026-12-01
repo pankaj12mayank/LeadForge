@@ -223,15 +223,15 @@
     <div class="lf-grid lf-grid-plans">
       {% set plan_list = plans if plans else [] %}
       {% for p in plan_list %}
-      {% set is_pro = (p.code in ['pro', 'growth']) %}
-      <article class="lf-card lf-plan-card {{ 'lf-plan-pro' if is_pro else '' }}">
-        {% if is_pro %}<span class="lf-plan-badge">RECOMMENDED</span>{% endif %}
+      {% set is_recommended = (p.code == recommended_plan_code) %}
+      <article class="lf-card lf-plan-card {{ 'lf-plan-pro' if is_recommended else '' }}">
+        {% if is_recommended %}<span class="lf-plan-badge">RECOMMENDED</span>{% endif %}
         <div>
           <h3>{{ p.name }}</h3>
           <div class="lf-price">
             {% set usd = (p.price_usd_monthly or 0)|int %}
             <span class="disp">{% if usd %}${{ usd }}{% elif p.price_inr %}&#8377;{{ p.price_inr }}{% else %}Custom{% endif %}</span>
-            <span>/ month</span>
+            {% if usd or p.price_inr %}<span>/ month</span>{% endif %}
           </div>
           <div class="lf-plan-meta"><span class="mono">{{ p.monthly_credits }}</span> credits / mo &bull; <span class="mono">{{ p.seats }}</span> seat{{ 's' if p.seats != 1 else '' }}</div>
           <ul class="lf-plan-list">
@@ -245,9 +245,13 @@
             <li><span>&#10003;</span> Up to {{ p.seats }} team seat{{ 's' if p.seats != 1 else '' }}</li>
           </ul>
         </div>
-        <a href="/auth/signup?plan={{ p.code }}" class="lf-btn lf-plan-cta {{ 'lf-primary-btn' if is_pro else 'lf-ghost' }}">
-          {{ 'Start Pro trial' if is_pro else 'Start free trial' }}
+        {% if p.code == contact_sales_plan_code %}
+        <a href="mailto:{{ settings.SALES_EMAIL }}?subject=LeadForge%20Enterprise" class="lf-btn lf-plan-cta lf-ghost">Contact sales</a>
+        {% else %}
+        <a href="/auth/signup?plan={{ p.code }}" class="lf-btn lf-plan-cta {{ 'lf-primary-btn' if is_recommended else 'lf-ghost' }}">
+          Start 14-day free trial
         </a>
+        {% endif %}
       </article>
       {% endfor %}
     </div>

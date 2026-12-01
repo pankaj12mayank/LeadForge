@@ -40,15 +40,15 @@
 
   <div class="lf-grid lf-grid-plans">
     {% for plan in plans %}
-    {% set is_pro = (plan.code in ['pro', 'growth']) %}
-    <article class="lf-card lf-plan-card {{ 'lf-plan-pro' if is_pro else '' }}">
-      {% if is_pro %}<span class="lf-plan-badge">RECOMMENDED</span>{% endif %}
+    {% set is_recommended = (plan.code == recommended_plan_code) %}
+    <article class="lf-card lf-plan-card {{ 'lf-plan-pro' if is_recommended else '' }}">
+      {% if is_recommended %}<span class="lf-plan-badge">RECOMMENDED</span>{% endif %}
       <div>
         <h3>{{ plan.name }}</h3>
         <div class="lf-price">
           {% set usd = (plan.price_usd_monthly or 0)|int %}
           <span class="disp">{% if usd %}${{ usd }}{% elif plan.price_inr %}&#8377;{{ plan.price_inr }}{% else %}Custom{% endif %}</span>
-          <span>/ month</span>
+          {% if usd or plan.price_inr %}<span>/ month</span>{% endif %}
         </div>
         <div class="lf-plan-meta"><span class="mono">{{ plan.monthly_credits }}</span> credits / month &bull; <span class="mono">{{ plan.seats }}</span> seat{{ 's' if plan.seats != 1 else '' }}</div>
         <ul class="lf-plan-list">
@@ -59,9 +59,13 @@
           {% endfor %}
         </ul>
       </div>
-      <a href="/auth/signup?plan={{ plan.code }}" class="lf-btn lf-plan-cta {{ 'lf-primary-btn' if is_pro else 'lf-ghost' }}">
-        {{ 'Start Pro trial' if is_pro else 'Get started' }}
+      {% if plan.code == contact_sales_plan_code %}
+      <a href="mailto:{{ settings.SALES_EMAIL }}?subject=LeadForge%20Enterprise" class="lf-btn lf-plan-cta lf-ghost">Contact sales</a>
+      {% else %}
+      <a href="/auth/signup?plan={{ plan.code }}" class="lf-btn lf-plan-cta {{ 'lf-primary-btn' if is_recommended else 'lf-ghost' }}">
+        Start 14-day free trial
       </a>
+      {% endif %}
     </article>
     {% endfor %}
   </div>

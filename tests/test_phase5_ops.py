@@ -49,7 +49,7 @@ def test_readyz_requires_matching_migration(monkeypatch):
             return False
 
         def execute(self, _query):
-            return SimpleNamespace(first=lambda: ("l5m6n7o8p9q0",))
+            return SimpleNamespace(first=lambda: ("m6n7o8p9q0r1",))
 
     class _Engine:
         def connect(self):
@@ -58,11 +58,11 @@ def test_readyz_requires_matching_migration(monkeypatch):
     monkeypatch.setattr(main_module, "database_status", lambda: (True, ""))
     monkeypatch.setattr(main_module, "engine", _Engine())
     monkeypatch.setattr(settings, "READYZ_REQUIRE_MIGRATIONS", True)
-    monkeypatch.setattr(settings, "ALEMBIC_HEAD", "l5m6n7o8p9q0")
+    monkeypatch.setattr(settings, "ALEMBIC_HEAD", "m6n7o8p9q0r1")
     ready = api.get("/readyz")
     assert ready.status_code == 200, ready.text
     assert ready.json()["ready"] is True
-    assert ready.json()["revision"] == "l5m6n7o8p9q0"
+    assert ready.json()["revision"] == "m6n7o8p9q0r1"
 
     monkeypatch.setattr(settings, "ALEMBIC_HEAD", "older-revision")
     stale = api.get("/readyz")

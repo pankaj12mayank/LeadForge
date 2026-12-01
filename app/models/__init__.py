@@ -110,6 +110,8 @@ class Plan(Base):
     stripe_price_monthly_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     stripe_price_annual_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     billing_interval: Mapped[str] = mapped_column(String(16), default="month")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

@@ -125,7 +125,7 @@ def llms_txt(cms: dict[str, Any], posts: list[BlogPost], plans: list[Any] | None
         "- Free trial: 14 days, 25 credits, no credit card required.",
     ]
     if plans:
-        for plan in sorted(plans, key=lambda p: int(getattr(p, "price_usd_monthly", 0) or getattr(p, "price_inr", 0) or 0)):
+        for plan in plans:  # callers pass the canonical catalog order
             usd = int(getattr(plan, "price_usd_monthly", 0) or 0)
             inr = int(getattr(plan, "price_inr", 0) or 0)
             price = f"${usd}/month" if usd else (f"{inr} INR/month" if inr else "custom pricing")

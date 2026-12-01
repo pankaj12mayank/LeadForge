@@ -31,6 +31,18 @@ def ensure_schema_updates(bind=None) -> None:
                     "ADD COLUMN IF NOT EXISTS plan_id INTEGER REFERENCES plans(id) ON DELETE SET NULL"
                 )
             )
+            conn.execute(
+                text(
+                    "ALTER TABLE plans "
+                    "ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE plans "
+                    "ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0"
+                )
+            )
     except Exception:
         # Table may not exist yet before Base.metadata.create_all / alembic upgrade.
         pass

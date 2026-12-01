@@ -75,7 +75,7 @@ Prod startup rejects weak secrets, local DB defaults, non-HTTPS `BASE_URL`, and 
 
 Dashboard setup:
 
-- Products/Prices: Starter, Growth, Scale; monthly **and** annual (2 months free); top-ups `$15/50`, `$49/200`, `$149/750`.
+- Products/Prices: Starter, Growth, Scale; monthly **and** annual (2 months free); top-ups `$15/50`, `$49/200`, `$149/750`. Enterprise is custom-priced and uses `SALES_EMAIL`; do not create a $0 self-serve price for it.
 - Enable Stripe Tax; register tax jurisdictions; configure Customer Portal.
 - Webhook endpoint: `https://<domain>/billing/webhook/stripe`.
 - Subscribe to: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.trial_will_end`, `invoice.paid`, `invoice.payment_succeeded`, `invoice.payment_failed`, `invoice.payment_action_required`.
@@ -90,7 +90,7 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 STRIPE_MODE=live
 ```
 
-Database/admin rows (no code edit): put `stripe_product_id`, `stripe_price_monthly_id`, `stripe_price_annual_id` on each `plans` row and `stripe_price_id` on each active `credit_packages` row. USD prices are canonical: `29`, `99`, `249` monthly; annual `290`, `990`, `2490` (or configured discount). Active credit packs are `pack_50` ($15), `pack_200` ($49), and `pack_750` ($149); the old INR `starter_pack`/`growth_pack`/`scale_pack` rows are deactivated by migration `l5m6n7o8p9q0`.
+Database/admin rows (no code edit): put `stripe_product_id`, `stripe_price_monthly_id`, `stripe_price_annual_id` on each published `plans` row and `stripe_price_id` on each active `credit_packages` row. The published catalog is exactly `starter` ($29), `growth` ($99), `scale` ($249) and `enterprise` (custom/Contact sales), in that order; annual mirrors are `290`, `990`, `2490` (or configured discount). Legacy `pro` is hidden from admin, pricing, portal and checkout by migration `m6n7o8p9q0r1`. Active credit packs are `pack_50` ($15), `pack_200` ($49), and `pack_750` ($149); the old INR `starter_pack`/`growth_pack`/`scale_pack` rows are deactivated by migration `l5m6n7o8p9q0`.
 
 Optional India mirror:
 

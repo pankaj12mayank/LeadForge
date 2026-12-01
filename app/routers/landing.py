@@ -7,9 +7,14 @@ from sqlalchemy.orm import Session
 from app.auth.deps import current_user, is_system_owner
 from app.config import settings
 from app.db import get_db
-from app.models import BlogPost, Plan
+from app.models import BlogPost
 from app.services import signals
 from app.services.cms import get_cms
+from app.services.plan_catalog import (
+    CONTACT_SALES_PLAN_CODE,
+    RECOMMENDED_PLAN_CODE,
+    active_plans,
+)
 
 router = APIRouter()
 
@@ -29,7 +34,7 @@ def _render(request: Request, template: str, status_code: int = 200, **ctx) -> H
 
 @router.get("/", name="landing")
 def landing(request: Request, db: Session = Depends(get_db)):
-    plans = db.query(Plan).order_by(Plan.price_inr).all()
+    plans = active_plans(db)
     posts = (
         db.query(BlogPost)
         .filter(BlogPost.is_published == True)  # noqa: E712
@@ -37,13 +42,28 @@ def landing(request: Request, db: Session = Depends(get_db)):
         .limit(3)
         .all()
     )
-    return _render(request, "landing.html", plans=plans, posts=posts, settings=settings)
+    return _render(
+        request,
+        "landing.html",
+        plans=plans,
+        posts=posts,
+        recommended_plan_code=RECOMMENDED_PLAN_CODE,
+        contact_sales_plan_code=CONTACT_SALES_PLAN_CODE,
+        settings=settings,
+    )
 
 
 @router.get("/pricing", name="pricing")
 def pricing(request: Request, db: Session = Depends(get_db)):
-    plans = db.query(Plan).order_by(Plan.price_inr).all()
-    return _render(request, "pricing.html", plans=plans, settings=settings)
+    plans = active_plans(db)
+    return _render(
+        request,
+        "pricing.html",
+        plans=plans,
+        recommended_plan_code=RECOMMENDED_PLAN_CODE,
+        contact_sales_plan_code=CONTACT_SALES_PLAN_CODE,
+        settings=settings,
+    )
 
 
 @router.get("/privacy", name="privacy")

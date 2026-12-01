@@ -27,6 +27,12 @@ from app.services.notifications import (
     render_template, smtp_config, variables_for,
 )
 from app.services import payments as payments_service
+from app.services.plan_catalog import (
+    CANONICAL_PLAN_CODES,
+    CONTACT_SALES_PLAN_CODE,
+    RECOMMENDED_PLAN_CODE,
+    active_plans,
+)
 from app.services.provider_tests import (
     fetch_models,
     test_provider,
@@ -853,14 +859,16 @@ def admin_plans(
     user=Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    plans = db.query(Plan).order_by(Plan.price_inr).all()
+    plans = active_plans(db)
     return _render(
         request,
         "admin/plans.html",
         active_page="plans",
         page_title="Plans Editor",
-        page_sub="Configure subscription pricing, monthly quotas, and team seats",
+        page_sub="Four published plans only: Starter, Growth, Scale, Enterprise",
         plans=plans,
+        recommended_plan_code=RECOMMENDED_PLAN_CODE,
+        contact_sales_plan_code=CONTACT_SALES_PLAN_CODE,
         settings=settings,
         user=user,
     )
@@ -887,8 +895,10 @@ def admin_edit_plan(
     db: Session = Depends(get_db),
 ):
     plan = db.get(Plan, pid)
-    if not plan:
-        return not_found(request)
+    if not plan or not plan.is_active or plan.code not in CANONICAL_PLAN_CODES:
+        return redirect_with_toast(
+            "/admin/plans", "That plan is not in the published catalog.", "warn", "Plan unavailable"
+        )
     stripe_ids = {
         "stripe_product_id": stripe_product_id.strip(),
         "stripe_price_monthly_id": stripe_price_monthly_id.strip(),

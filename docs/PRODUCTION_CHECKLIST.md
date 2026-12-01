@@ -47,6 +47,9 @@ Dashboard me create karein, phir IDs `.env`/DB rows me daalein:
 | Stripe webhook URL | `https://<domain>/billing/webhook/stripe` |
 | Plan rows (`plans`) | `stripe_product_id`, `stripe_price_monthly_id`, `stripe_price_annual_id` |
 | Credit package rows (`credit_packages`) | `stripe_price_id` |
+| `SALES_EMAIL` | real sales inbox for Enterprise `Contact sales` CTA |
+
+Published plan order is fixed: `starter` → `growth` → `scale` → `enterprise`. Legacy `pro` is hidden; never create a $0 self-serve Enterprise price.
 
 Webhook events subscribe karein: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.trial_will_end`, `invoice.paid`, `invoice.payment_succeeded`, `invoice.payment_failed`, `invoice.payment_action_required`.
 
@@ -75,7 +78,7 @@ Webhook events subscribe karein: `checkout.session.completed`, `checkout.session
 | `LOG_FORMAT` | `json` in prod |
 | `SENTRY_DSN` | optional but recommended |
 | `READYZ_REQUIRE_MIGRATIONS` | `true` |
-| `ALEMBIC_HEAD` | current head (`l5m6n7o8p9q0` unless migrations change) |
+| `ALEMBIC_HEAD` | current head (`m6n7o8p9q0r1` unless migrations change) |
 
 Check:
 

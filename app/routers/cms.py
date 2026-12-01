@@ -11,9 +11,10 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from app.auth.deps import current_user, is_system_owner
 from app.config import settings
 from app.db import SessionLocal
-from app.models import BlogPost, Plan
+from app.models import BlogPost
 from app.services.cms import get_cms
 from app.services.markdown import render_markdown
+from app.services.plan_catalog import active_plans
 from app.services.seo import absolute_url, llms_txt
 from app.responses import not_found
 
@@ -144,7 +145,7 @@ def sitemap_xml():
 def llms_txt_route():
     db = SessionLocal()
     try:
-        plans = db.query(Plan).order_by(Plan.price_inr).all()
+        plans = active_plans(db)
         return PlainTextResponse(
             llms_txt(get_cms(db), _published_posts(db), plans),
             media_type="text/plain; charset=utf-8",

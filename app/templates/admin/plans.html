@@ -5,6 +5,14 @@
 {% block content %}
 <div class="lf-view" style="display:flex;flex-direction:column;gap:20px;">
 
+  <div class="lf-card lf-card-static" style="padding:18px 22px;border:1px solid var(--line);border-radius:16px;background:var(--surf);">
+    <div style="font-size:14px;font-weight:700;color:var(--fg);">Published catalog</div>
+    <div style="margin-top:6px;font-size:13px;line-height:1.6;color:var(--mut);">
+      Only Starter &rarr; Growth &rarr; Scale &rarr; Enterprise are shown. Legacy <span class="mono">pro</span> is hidden from this editor, pricing, portal and new checkouts; existing Pro subscriptions keep working.
+      Enterprise uses custom pricing and is shown to customers as &ldquo;Contact sales&rdquo;.
+    </div>
+  </div>
+
   <div id="plans-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:20px;">
     {% for p in plans %}
     <form method="post" action="/admin/plans/{{ p.id }}/edit" data-lf-confirm="Save changes to this plan? Pricing/features affect entitlements." data-lf-confirm-title="Update plan"
@@ -15,6 +23,7 @@
           <h3 style="margin:0;font-size:22px;font-weight:700;color:var(--fg);font-family:Sora;">{{ p.name }}</h3>
           <div style="font-size:13px;color:var(--mut);margin-top:2px;">Code: <span class="mono">{{ p.code }}</span></div>
         </div>
+        {% if p.code == recommended_plan_code %}<span class="lf-tag">RECOMMENDED</span>{% endif %}
         <span class="mono" style="font-size:12px;color:var(--mut);padding:4px 10px;border-radius:6px;background:var(--surf2);border:1px solid var(--line);">plans table</span>
       </div>
 
@@ -64,6 +73,9 @@
           </div>
         </div>
         <div style="font-size:12px;color:var(--mut);">Leave Stripe IDs blank to use embedded catalog prices. Tax is calculated automatically by Stripe Tax.</div>
+        {% if p.code == contact_sales_plan_code %}
+        <div style="font-size:12px;color:var(--mut);">Zero price means custom pricing. Customers see &ldquo;Contact sales&rdquo;; there is no self-serve activation.</div>
+        {% endif %}
       </div>
 
       <!-- Credits per month -->
