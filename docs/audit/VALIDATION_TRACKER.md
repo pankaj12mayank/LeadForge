@@ -9,6 +9,21 @@ This file tracks real-world launch evidence. **Do not mark items complete withou
 - Local dry-run proxy (Phase 2): 5×500 leads, `p95=18.22s`. Not real-provider staging.
 - `python scripts/launch_readiness.py` is a config checker, not proof of external evidence; local dev config correctly returns BLOCK/WARN until real prod values are supplied.
 
+## Automated / local gates (current release window — 01 Dec 2026)
+
+- REST API owner key-management UI (`feat: add owner-only REST API key management flow`, commit `a7b7d93`):
+  - `python -m pytest tests/test_phase3_api.py -q` → `14 passed, 1 warning in 12.64s`.
+  - Member denial on `GET /integrations` now PASSES: unauthenticated override leakage fixed (dependency override removed, `follow_redirects=False`, assert on `303 → /auth/login`), 403/redirect gate re-verified via full targeted file.
+  - `python -m ruff check app/routers/integrations.py tests/test_phase3_api.py` → `All checks passed!`.
+- Full local gate (`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/audit.ps1`) → `152 passed, 1 warning`, coverage run, Ruff/Bandit/detect-secrets/pip-audit clean, `AUDIT PASSED` (exit 0).
+
+## Docker / live smoke (01 Dec 2026, local docker compose stack)
+
+- `docker compose --env-file .env up -d --build web worker` → db/web/worker all `Up (healthy)`.
+- `docker compose --env-file .env exec -T web alembic upgrade head` → `m6n7o8p9q0r1 (head)`.
+- `GET /healthz` → `200`; `GET /readyz` → `200`, `{"ready":true,"db":true,...,"revision":"m6n7o8p9q0r1","expected_revision":"m6n7o8p9q0r1","migration_ok":true}`.
+- Live unauthenticated auth-gate check on new page: `GET /integrations` → `303 See Other` → `/auth/login` (login required) — confirms the new route is registered and served by the rebuilt image. Owner/member authenticated rendering and team-member denial are covered by the local automated gate (`tests/test_phase3_api.py`); live authenticated owner verification is pending real admin credentials in the target environment.
+
 ## External blockers / evidence required
 
 | Item | Target | Status | Evidence |
