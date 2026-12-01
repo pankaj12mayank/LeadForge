@@ -34,15 +34,15 @@ Those are external account/legal/calendar dependencies. They are recorded as blo
 
 ### 2.1 Docker stack (no code edits)
 
-`Dockerfile`, `docker-compose.yml`, and `.dockerignore` provide a config-first web + worker + Postgres stack:
+`Dockerfile`, `docker-compose.yml`, and `.dockerignore` provide a config-first web + worker + Postgres stack. For the short operator checklist, see `docs/PRODUCTION_CHECKLIST.md`.
 
 ```powershell
 copy .env.example .env
 # Edit .env: APP_ENV=prod, unique SECRET_KEY, public HTTPS BASE_URL,
 # URL-safe POSTGRES_PASSWORD, TRUSTED_PROXY_CIDRS, METRICS_TOKEN, Stripe/SMTP values.
-docker compose up -d --build
-docker compose ps
-docker compose exec web python scripts/launch_readiness.py
+docker compose --env-file .env up -d --build
+docker compose --env-file .env ps
+docker compose --env-file .env exec web python scripts/launch_readiness.py
 ```
 
 The web container runs `alembic upgrade head && python -m scripts.seed` before `uvicorn`; the worker container runs `python -m app.worker` with `LF_DISABLE_EMBEDDED_WORKER=1`. `DATABASE_URL` is injected by Compose from `POSTGRES_*` values, so it overrides any local value in `.env`. Healthchecks cover Postgres and `/healthz`. Use your own TLS reverse proxy or platform load balancer in front of the published port; set `TRUSTED_PROXY_CIDRS` to that proxy's CIDR so `X-Forwarded-For` is honored only there.
