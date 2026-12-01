@@ -1,7 +1,7 @@
 # LeadForge (FastAPI + PostgreSQL, no Docker/Redis/Celery)
 fastapi==0.141.1
 uvicorn==0.34.3
-python-multipart==0.0.22
+python-multipart==0.0.31
 sqlalchemy==2.0.52
 alembic==1.20.0
 psycopg2-binary==2.9.13
