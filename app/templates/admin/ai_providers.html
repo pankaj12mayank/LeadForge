@@ -61,7 +61,7 @@
     </div>
     {% endif %}
 
-    <form method="post" action="/admin/ai-providers/{{ provider.id }}/edit" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;">
+    <form method="post" action="/admin/ai-providers/{{ provider.id }}/edit" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;" data-lf-confirm="Save AI provider settings? This affects planning and scoring." data-lf-confirm-title="Save AI provider">
       <input type="hidden" name="is_default" value="on">
       <label class="lf-field">Name <input class="lf-in" name="display_name" value="{{ provider.name }}" required></label>
       <label class="lf-field">Base URL <input class="lf-in" name="base_url" value="{{ provider.base_url }}" placeholder="https://api.example.com/v1"></label>

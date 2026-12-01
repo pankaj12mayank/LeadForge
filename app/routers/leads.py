@@ -63,6 +63,7 @@ def leads_list(
         else:
             search_id = None
 
+    # Source/origin must never be exposed to members/admin/public UI or exports.
     query = apply_lead_filters(
         db.query(Lead),
         q=q,
@@ -70,7 +71,6 @@ def leads_list(
         search_id=search_id,
         tier=tier,
         status=status,
-        source=source,
         sort=sort,
     )
 
@@ -85,17 +85,10 @@ def leads_list(
         "q": q or "",
         "tier": tier or "",
         "status": status or "",
-        "source": source or "",
         "search_id": str(search_id) if search_id else "",
         "sort": sort,
     }
     base_url = build_page_url("/leads", filters)
-
-    available_sources = sorted({
-        row[0]
-        for row in db.query(Lead.source).filter(Lead.org_id == org_id, Lead.source.isnot(None)).distinct().all()
-        if row[0]
-    })
 
     credits = get_credits(org_id, db)
     sub = (
@@ -111,11 +104,10 @@ def leads_list(
         "leads.html",
         active_page="leads",
         page_title="Leads",
-        page_sub=f"{total_leads} leads sourced across your workspace",
+        page_sub=f"{total_leads} leads in your workspace",
         leads=leads,
         total_leads=total_leads,
         active_search=active_search,
-        available_sources=available_sources,
         search_id=search_id or "",
         page=page,
         total_pages=total_pages,
@@ -126,7 +118,6 @@ def leads_list(
         q=q or "",
         tier=tier or "",
         status=status or "",
-        source=source or "",
         sort=sort,
         settings=settings,
         user=user,
@@ -162,10 +153,10 @@ def export_leads(
     q: str | None = None,
     tier: str | None = None,
     status: str | None = None,
-    source: str | None = None,
     org_id: int = Depends(current_org_id),
     db: Session = Depends(get_db),
 ):
+    # Origin is never exposed.
     leads = apply_lead_filters(
         db.query(Lead),
         q=q,
@@ -173,7 +164,6 @@ def export_leads(
         search_id=search_id,
         tier=tier,
         status=status,
-        source=source,
         sort="date",
     ).all()
     features = _plan_features(db, org_id)

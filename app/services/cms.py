@@ -21,7 +21,7 @@ DEFAULTS: dict[str, Any] = {
         "tagline": "Scored lead lists from one sentence",
         "description": "LeadForge turns one natural-language query into a verified, AI-scored B2B lead list.",
         "support_email": "hello@leadforge.local",
-        "footer_note": "Leads sourced from verified third-party data providers. Multi-tenant org isolation.",
+        "footer_note": "Verified lead data with workspace isolation.",
     },
     "seo": {
         "title": "LeadForge — Scored B2B Lead Lists From One Sentence",
@@ -93,8 +93,8 @@ DEFAULTS: dict[str, Any] = {
         "title": "Built for outcomes, not for scraping",
         "subtitle": "Traditional scrapers vs. LeadForge verified delivery",
         "rows": [
-            {"legacy": "Browser automation and proxy headaches", "leadforge": "Provider APIs with retries and isolated failures"},
-            {"legacy": "Raw, unscaped rows", "leadforge": "Fit score, tier, pain point and reason"},
+            {"legacy": "Manual collection and brittle workflows", "leadforge": "Automated discovery with retries and isolated failures"},
+            {"legacy": "Raw, unscored rows", "leadforge": "Fit score, tier, pain point and reason"},
             {"legacy": "Duplicate-heavy spreadsheets", "leadforge": "Deduplication against your entire workspace"},
             {"legacy": "Manual email guessing", "leadforge": "Verified contact enrichment with retries and fallbacks"},
         ],
@@ -121,7 +121,7 @@ DEFAULTS: dict[str, Any] = {
             {"q": "Do I need a credit card to try LeadForge?", "a": "No. Signup gives you a 14-day trial with 25 credits — no card required."},
             {"q": "What counts as a credit?", "a": "One credit is reserved for each lead requested and refunded when a lead is not delivered."},
             {"q": "Can I change plans later?", "a": "Yes. Plans are managed in the admin panel and take effect on the next subscription period."},
-            {"q": "Where does lead data come from?", "a": "From a configurable mix of public directories and licensed data sources managed by the LeadForge operator. Customers see scored leads, not provider plumbing."},
+            {"q": "How is lead quality handled?", "a": "LeadForge verifies, deduplicates, and scores leads before delivery so your team gets actionable contacts with context."},
         ],
     },
     "final_cta": {
@@ -162,7 +162,7 @@ We do not sell your personal data. Lead records are provided for legitimate B2B 
 
 ## How lead data is sourced
 
-LeadForge combines provider APIs with public, no-key directories such as OpenStreetMap/Nominatim, Overpass, Wikidata and GLEIF. System owners configure provider credentials in the encrypted provider vault; customers never provide API keys. A disabled provider is never used.
+LeadForge uses configured data connections and automated verification workflows. System owners manage credentials securely; customers never provide API keys. Disabled connections are never used.
 
 ## Isolation and security
 

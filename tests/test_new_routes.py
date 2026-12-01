@@ -140,7 +140,7 @@ def test_admin_source_and_editor_pages_render(client):
 
     sources = http.get("/admin/providers")
     assert sources.status_code == 200
-    assert "Source control" in sources.text
+    assert "Connection control" in sources.text
     assert "Public directories" in sources.text
     assert "No API key required" in sources.text
 

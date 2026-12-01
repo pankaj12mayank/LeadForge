@@ -650,7 +650,6 @@ def admin_lead_search(
     search_id: str | None = None,
     tier: str | None = None,
     status: str | None = None,
-    source: str | None = None,
     sort: str = "score",
     page: int = 1,
     per_page: int = 10,
@@ -674,18 +673,12 @@ def admin_lead_search(
         search_id=search_id_int,
         tier=tier,
         status=status,
-        source=source,
         sort=sort,
     )
     paging = paginate(lead_query, page, per_page)
     leads = paging["rows"]
 
     active_search = db.get(Search, search_id_int) if search_id_int else None
-    available_sources = sorted({
-        row[0]
-        for row in db.query(Lead.source).filter(Lead.source.isnot(None)).distinct().all()
-        if row[0]
-    })
 
     filters = {
         "q": clean_q,
@@ -693,7 +686,6 @@ def admin_lead_search(
         "search_id": str(search_id_int) if search_id_int else "",
         "tier": tier or "",
         "status": status or "",
-        "source": source or "",
         "sort": sort,
     }
     stats = {
@@ -714,7 +706,6 @@ def admin_lead_search(
         all_orgs=all_orgs,
         default_org=default_org,
         active_search=active_search,
-        available_sources=available_sources,
         source_summary=active_source_summary(db),
         stats=stats,
         q=clean_q,
@@ -722,7 +713,6 @@ def admin_lead_search(
         search_id_filter=search_id_int or "",
         tier=tier or "",
         status=status or "",
-        source=source or "",
         sort=sort,
         page=paging["page"],
         total_pages=paging["total_pages"],
@@ -825,7 +815,6 @@ def admin_export_leads(
     search_id: str | None = None,
     tier: str | None = None,
     status: str | None = None,
-    source: str | None = None,
     user=Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -838,10 +827,9 @@ def admin_export_leads(
         search_id=search_id_int,
         tier=tier,
         status=status,
-        source=source,
         sort="date",
     ).all()
-    rows = lead_export_rows(leads)
+    rows = lead_export_rows(leads, db=db)
     if fmt == "xlsx":
         chunks = iter_xlsx(rows)
         media = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -1048,7 +1036,7 @@ def admin_providers(
         "admin/providers.html",
         active_page="providers",
         page_title="Provider Vault",
-        page_sub="Lead sources, enrichment and free public directories — AI, payments and email have their own pages",
+        page_sub="Data connections, enrichment, and public directories — AI, payments, and email have their own pages",
         providers=[provider_view(row) for row in rows],
         settings=settings,
         user=user,

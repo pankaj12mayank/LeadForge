@@ -99,7 +99,7 @@
 
           {% set f = p.features or {} %}
           <ul style="margin:20px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;font-size:14px;color:var(--mut);">
-            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Multi-source lead discovery</li>
+            <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> Lead discovery pipeline</li>
             <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> {{ 'Explainable AI fit scoring' if f.scoring == 'full' else 'Dedupe, enrichment & fit scoring' }}</li>
             <li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> CSV &amp; Excel exports</li>
             {% if f.opener or f.openers %}<li style="display:flex;align-items:center;gap:10px;"><span style="color:var(--ok);font-weight:700;">&#10003;</span> AI outreach openers</li>{% endif %}
@@ -115,26 +115,26 @@
             Active on this plan
           </button>
           {% elif (p.price_inr or 0) <= 0 %}
-          <form method="post" action="/billing/subscribe" style="margin:0;">
+          <form method="post" action="/billing/subscribe" style="margin:0;" data-lf-confirm="Activate {{ p.name }} plan?" data-lf-confirm-title="Activate plan">
             <input type="hidden" name="plan_code" value="{{ p.code }}">
             <button type="submit" class="lf-btn lf-primary-btn" style="width:100%;padding:12px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
               Activate {{ p.name }}
             </button>
           </form>
           {% elif billing and billing.configured %}
-          <form method="post" action="/billing/subscribe" style="margin:0;display:flex;flex-direction:column;gap:8px;">
+          <form method="post" action="/billing/subscribe" style="margin:0;display:flex;flex-direction:column;gap:8px;" data-lf-confirm="Subscribe to {{ p.name }}? You will be redirected to secure checkout." data-lf-confirm-title="Confirm subscription">
             <input type="hidden" name="plan_code" value="{{ p.code }}">
             <input type="hidden" name="gateway" value="stripe">
             <select class="lf-in" name="interval" aria-label="Billing interval" style="min-height:40px;">
-              <option value="month">Monthly{% if usd_month %} — ${{ usd_month }}{% endif %}</option>
-              {% if (p.price_usd_annual or 0)|int > 0 %}<option value="year">Yearly — ${{ p.price_usd_annual }} (save 2 months)</option>{% endif %}
+              <option value="month">Monthly{% if usd_month %} – ${{ usd_month }}{% endif %}</option>
+              {% if (p.price_usd_annual or 0)|int > 0 %}<option value="year">Yearly – ${{ p.price_usd_annual }} (save 2 months)</option>{% endif %}
             </select>
             <button type="submit" class="lf-btn lf-primary-btn" style="width:100%;padding:12px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
               Subscribe to {{ p.name }}
             </button>
           </form>
           {% elif gateways and gateways|length %}
-          <form method="post" action="/billing/checkout" style="margin:0;">
+          <form method="post" action="/billing/checkout" style="margin:0;" data-lf-confirm="Pay once to activate {{ p.name }}? You will be redirected to secure checkout." data-lf-confirm-title="Confirm payment">
             <input type="hidden" name="plan_id" value="{{ p.id }}">
             <input type="hidden" name="gateway" value="{{ gateways[0].provider }}">
             <button type="submit" class="lf-btn lf-primary-btn" style="width:100%;padding:12px;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:14px;min-height:44px;">
@@ -205,7 +205,7 @@
         <div style="font-size:24px;font-weight:700;color:var(--fg);">${{ pack.price_usd or pack.price_inr }}</div>
         <div style="font-size:12px;color:var(--mut);line-height:1.5;">{{ pack.description }}</div>
         {% if (billing and billing.configured) or (gateways and gateways|length) %}
-        <form method="post" action="/billing/credits/checkout" style="margin:0;">
+        <form method="post" action="/billing/credits/checkout" style="margin:0;" data-lf-confirm="Buy {{ pack.credits }} credits? You will be redirected to secure checkout." data-lf-confirm-title="Buy credits">
           <input type="hidden" name="package_id" value="{{ pack.id }}">
           <input type="hidden" name="gateway" value="{{ 'stripe' if (billing and billing.configured) else gateways[0].provider }}">
           <button type="submit" class="lf-btn lf-primary-btn" style="width:100%;padding:10px;border:0;border-radius:10px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:13px;min-height:40px;">Buy {{ pack.credits }} credits</button>

@@ -143,7 +143,7 @@
                 </button>
                 {% endif %}
 
-                <form method="post" action="/admin/users/{{ u.id }}/toggle" style="margin:0;">
+                <form method="post" action="/admin/users/{{ u.id }}/toggle" style="margin:0;" data-lf-confirm="{{ 'Suspend this user? They will lose access until reactivated.' if u.is_active else 'Reactivate this user account?' }}" data-lf-confirm-title="{{ 'Suspend user' if u.is_active else 'Activate user' }}" {{ 'data-lf-confirm-danger="1"' if u.is_active else '' }}>
                   <button type="submit" class="lf-btn lf-ghost" style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:transparent;color:{{ 'var(--bad)' if u.is_active else 'var(--ok)' }};font-weight:700;font-size:13px;min-height:40px;">
                     {{ 'Suspend' if u.is_active else 'Activate' }}
                   </button>
@@ -185,7 +185,7 @@
       </button>
     </div>
 
-    <form id="gc-form" method="post" action="/admin/orgs/0/credits">
+    <form id="gc-form" method="post" action="/admin/orgs/0/credits" data-lf-confirm="Grant credits to this organization? This changes their balance." data-lf-confirm-title="Grant credits">
       <div style="margin-top:20px;">
         <label for="gc-amount" style="font-size:13px;font-weight:700;color:var(--fg);">Credits to add</label>
         <input id="gc-amount" class="lf-in mono" type="number" name="amount" value="50" min="1" required
@@ -224,7 +224,7 @@
       </button>
     </div>
 
-    <form id="cp-form" method="post" action="/admin/orgs/0/plan">
+    <form id="cp-form" method="post" action="/admin/orgs/0/plan" data-lf-confirm="Change this workspace plan? Features and entitlements may change." data-lf-confirm-title="Change plan">
       <div style="margin-top:20px;">
         <label for="cp-plan-select" style="font-size:13px;font-weight:700;color:var(--fg);">Subscription plan</label>
         <select id="cp-plan-select" name="plan_code" class="lf-in" style="margin-top:6px;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;min-height:44px;">

@@ -38,7 +38,6 @@ def crm_payload(lead: dict[str, Any]) -> dict[str, Any]:
         "phone": lead.get("phone"),
         "linkedin_url": lead.get("linkedin_url"),
         "score": lead.get("score"),
-        "source": lead.get("source"),
     }
 
 

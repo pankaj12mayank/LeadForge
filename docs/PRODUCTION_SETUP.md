@@ -32,6 +32,23 @@ Those are external account/legal/calendar dependencies. They are recorded as blo
 6. Complete legal sign-off toggles only after documents are approved.
 7. Deploy web + worker; verify `/healthz`, `/readyz`, webhook delivery, one trial checkout in live mode.
 
+### 2.1 Docker stack (no code edits)
+
+`Dockerfile`, `docker-compose.yml`, and `.dockerignore` provide a config-first web + worker + Postgres stack:
+
+```powershell
+copy .env.example .env
+# Edit .env: APP_ENV=prod, unique SECRET_KEY, public HTTPS BASE_URL,
+# URL-safe POSTGRES_PASSWORD, TRUSTED_PROXY_CIDRS, METRICS_TOKEN, Stripe/SMTP values.
+docker compose up -d --build
+docker compose ps
+docker compose exec web python scripts/launch_readiness.py
+```
+
+The web container runs `alembic upgrade head && python -m scripts.seed` before `uvicorn`; the worker container runs `python -m app.worker` with `LF_DISABLE_EMBEDDED_WORKER=1`. `DATABASE_URL` is injected by Compose from `POSTGRES_*` values, so it overrides any local value in `.env`. Healthchecks cover Postgres and `/healthz`. Use your own TLS reverse proxy or platform load balancer in front of the published port; set `TRUSTED_PROXY_CIDRS` to that proxy's CIDR so `X-Forwarded-For` is honored only there.
+
+Config readiness is checked by `python scripts/launch_readiness.py`; external launch evidence still lives in `docs/audit/VALIDATION_TRACKER.md` and cannot be faked.
+
 ## 3. Core env (required in prod)
 
 | Env | Value rule |
@@ -40,12 +57,16 @@ Those are external account/legal/calendar dependencies. They are recorded as blo
 | `SECRET_KEY` | unique high-entropy ≥32 chars |
 | `SECRET_KEY_PREVIOUS` | old key during rotation window; blank otherwise |
 | `BASE_URL` | public HTTPS URL |
-| `DATABASE_URL` | non-local managed Postgres URL |
+| `DATABASE_URL` | non-local managed Postgres URL (Compose injects this from `POSTGRES_*`) |
+| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | Compose-only database values; password must be URL-safe |
 | `DB_POOL_SIZE` | e.g. `10` |
 | `LOG_LEVEL` | `INFO` / `WARN` |
 | `CSRF_ENFORCE` | `true` |
 | `SECURITY_HEADERS_ENABLED` | `true` |
 | `PII_LOG_REDACTION` | `true` |
+| `TRUSTED_PROXY_CIDRS` | proxy CIDRs allowed to set `X-Forwarded-For` for rate limiting |
+| `METRICS_TOKEN` | high-entropy token; protects `/ops/metrics` |
+| `LF_DISABLE_EMBEDDED_WORKER` | `1` when running a dedicated worker process |
 | `SENTRY_DSN` | optional error tracking DSN |
 
 Prod startup rejects weak secrets, local DB defaults, non-HTTPS `BASE_URL`, and EU/UK launch without sign-off.
@@ -82,7 +103,7 @@ RAZORPAY_MODE=live
 
 Webhook endpoint: `https://<domain>/billing/webhook`.
 
-## 5. Email, lead sources, LLM
+## 5. Email, data connections, LLM
 
 ```
 SMTP_HOST=...
@@ -95,7 +116,7 @@ SMTP_TLS=true
 
 SMTP is required for trial welcome, trial-end, dunning and password-reset delivery.
 
-Lead sources / enrichment (only those actually contracted):
+Data connections / enrichment (only those actually contracted):
 
 ```
 APOLLO_API_KEY=...
@@ -108,7 +129,7 @@ LLM_PROVIDER=openai|ollama|none
 OPENAI_API_KEY=...
 ```
 
-`KEY_MODE=platform` uses platform keys. `KEY_MODE=byo` allows tenants on plans with `byo_keys=true` to store encrypted tenant keys via `/team/secrets`; values are Fernet-encrypted and never rendered. Source commercial-use/PII/region policy remains in the source registry.
+`KEY_MODE=platform` uses platform keys. `KEY_MODE=byo` allows tenants on plans with `byo_keys=true` to store encrypted tenant keys via `/team/secrets`; values are Fernet-encrypted and never rendered. Commercial-use/PII/region policy remains in the internal connection registry. Per-lead origin is never rendered to member/admin UI or exports.
 
 ## 6. Compliance (Phase 4 configuration)
 

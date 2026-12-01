@@ -113,8 +113,10 @@ class Settings(BaseSettings):
     # Rate limiting
     RATE_LIMIT_JOBS_PER_HOUR: int = 20
     RATE_LIMIT_AUTH_PER_HOUR: int = 15
+    TRUSTED_PROXY_CIDRS: str = ""  # Comma-separated CIDRs/IPs trusted to set X-Forwarded-For
 
     # Phase 5 — production operations (configuration only; no prod code edits)
+    LF_DISABLE_EMBEDDED_WORKER: bool = False
     METRICS_TOKEN: str | None = None
     READYZ_REQUIRE_MIGRATIONS: bool = True
     ALEMBIC_HEAD: str = "k4l5m6n7o8p9"

@@ -19,12 +19,12 @@
 
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
       {% if st in ['failed', 'queued'] %}
-      <form method="post" action="/admin/jobs/{{ job.id }}/retry" style="margin:0;">
+      <form method="post" action="/admin/jobs/{{ job.id }}/retry" style="margin:0;" data-lf-confirm="Retry this job? It will be queued again for execution." data-lf-confirm-title="Retry job">
         <button type="submit" class="lf-btn lf-ghost" style="padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surf);color:var(--fg);font-weight:700;font-size:13px;min-height:38px;">Retry</button>
       </form>
       {% endif %}
       {% if st in ['running', 'queued'] %}
-      <form method="post" action="/admin/jobs/{{ job.id }}/cancel" style="margin:0;">
+      <form method="post" action="/admin/jobs/{{ job.id }}/cancel" style="margin:0;" data-lf-confirm="Cancel this job? It will be marked as failed." data-lf-confirm-title="Cancel job" data-lf-confirm-danger="1">
         <button type="submit" class="lf-btn lf-btn-ghost-danger" style="padding:8px 14px;border-radius:10px;font-weight:700;font-size:13px;min-height:38px;">Cancel</button>
       </form>
       {% endif %}

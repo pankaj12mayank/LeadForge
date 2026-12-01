@@ -20,8 +20,8 @@
   <!-- Design System Tokens & Classes -->
   <link rel="stylesheet" href="{{ url_for('static', path='css/theme.css') }}">
 
-  <!-- HTMX -->
-  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <!-- HTMX (vendored locally; no third-party script CDN at runtime) -->
+  <script src="{{ url_for('static', path='js/htmx.min.js') }}"></script>
 
   <!-- No-flash theme loader -->
   <script>
@@ -39,6 +39,31 @@
 <body class="lf" style="min-height:100vh;display:flex;flex-direction:column;">
   {% block body %}{% endblock %}
 
+  <!-- Global 3D Loading Overlay -->
+  <div id="lf-loading" class="lf-loading" aria-hidden="true">
+    <div class="lf-loading-card" role="status" aria-live="polite">
+      <div class="lf-loading-scene" aria-hidden="true">
+        <div class="lf-loading-orbit lf-loading-orbit-a"></div>
+        <div class="lf-loading-orbit lf-loading-orbit-b"></div>
+        <div class="lf-loading-cube">
+          <div class="lf-loading-face lf-loading-face-front">
+            <svg viewBox="0 0 64 64" width="34" height="34" fill="none" aria-hidden="true"><rect width="64" height="64" rx="16" fill="var(--acc)"/><path d="M14 16h36v9H14z" fill="var(--accfg)"/><path d="M18 28h28l-8 13v5H26v-5z" fill="var(--accfg)"/><rect x="20" y="50" width="24" height="5" rx="2.5" fill="var(--accfg)"/></svg>
+          </div>
+          <div class="lf-loading-face lf-loading-face-back"><span class="lf-loading-dot"></span></div>
+          <div class="lf-loading-face lf-loading-face-right"></div>
+          <div class="lf-loading-face lf-loading-face-left"></div>
+          <div class="lf-loading-face lf-loading-face-top"></div>
+          <div class="lf-loading-face lf-loading-face-bottom"></div>
+        </div>
+      </div>
+      <div class="lf-loading-copy">
+        <div class="lf-loading-brand">LeadForge</div>
+        <div id="lf-loading-msg" class="lf-loading-msg">Working on it…</div>
+        <div class="lf-loading-bar"><span></span></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Container -->
   <div id="lf-toast-container" class="lf-toast-container" style="position:fixed;right:24px;bottom:24px;z-index:9999;display:flex;flex-direction:column;gap:10px;pointer-events:none;"></div>
 
@@ -54,6 +79,73 @@
   </div>
 
   <script>
+    // -- Global Loading Overlay --
+    (function() {
+      var pending = 0;
+      var showTimer = null;
+      var hideTimer = null;
+      var minVisibleUntil = 0;
+      var MIN_VISIBLE_MS = 350;
+      var SHOW_DELAY_MS = 120;
+
+      function el() { return document.getElementById('lf-loading'); }
+      function setMsg(msg) {
+        var node = document.getElementById('lf-loading-msg');
+        if (node) node.textContent = msg || 'Working on it…';
+      }
+      function actuallyShow(msg) {
+        var node = el(); if (!node) return;
+        setMsg(msg);
+        node.classList.add('is-visible');
+        node.setAttribute('aria-hidden', 'false');
+        document.body.classList.add('lf-busy');
+        minVisibleUntil = Date.now() + MIN_VISIBLE_MS;
+      }
+      function actuallyHide() {
+        var node = el(); if (!node) return;
+        var wait = Math.max(0, minVisibleUntil - Date.now());
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(function() {
+          if (pending > 0) return;
+          node.classList.remove('is-visible');
+          node.setAttribute('aria-hidden', 'true');
+          document.body.classList.remove('lf-busy');
+        }, wait);
+      }
+      window.lfShowLoading = function(msg) {
+        pending += 1;
+        clearTimeout(hideTimer); clearTimeout(showTimer);
+        if (pending === 1) showTimer = setTimeout(function() { actuallyShow(msg); }, SHOW_DELAY_MS);
+        else setMsg(msg);
+      };
+      window.lfHideLoading = function(force) {
+        if (force) pending = 0; else pending = Math.max(0, pending - 1);
+        clearTimeout(showTimer);
+        if (pending === 0) actuallyHide();
+      };
+      window.lfWithLoading = function(promise, msg) {
+        window.lfShowLoading(msg);
+        return Promise.resolve(promise).finally(function() { window.lfHideLoading(); });
+      };
+      window.addEventListener('pageshow', function() { window.lfHideLoading(true); });
+      document.addEventListener('submit', function(e) {
+        var form = e.target;
+        if (!form || form.dataset.lfNoLoading === '1' || e.defaultPrevented) return;
+        window.lfShowLoading(form.dataset.lfLoadingMsg || 'Processing…');
+      }, true);
+      document.addEventListener('click', function(e) {
+        var a = e.target.closest && e.target.closest('a[href]');
+        if (!a || a.dataset.lfNoLoading === '1') return;
+        if (a.target === '_blank') return;
+        var href = a.getAttribute('href') || '';
+        if (!href || href.charAt(0) === '#' || href.startsWith('javascript:') || href.startsWith('mailto:')) return;
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        var isDownload = a.hasAttribute('download') || /\/export(\?|$)/.test(href);
+        window.lfShowLoading(a.dataset.lfLoadingMsg || (isDownload ? 'Preparing export…' : 'Loading…'));
+        if (isDownload) setTimeout(function() { window.lfHideLoading(true); }, 2200);
+      }, true);
+    })();
+
     // Theme state: icons and browser theme colour follow the active theme.
     window.lfApplyTheme = function(theme) {
       document.documentElement.setAttribute('data-theme', theme);
@@ -263,11 +355,22 @@
       if (!el || el.tagName === 'FORM') return;
       if (el.dataset.lfConfirmed === '1') { delete el.dataset.lfConfirmed; return; }
       var message = el.getAttribute('data-lf-confirm');
+      if (!message) return;
+      var form = el.form || el.closest('form');
+      var isSubmit = (el.tagName === 'BUTTON' || el.tagName === 'INPUT') && (!el.type || el.type === 'submit');
       e.preventDefault();
       e.stopImmediatePropagation();
       var danger = el.getAttribute('data-lf-confirm-danger') === '1';
       window.lfConfirm(el.getAttribute('data-lf-confirm-title') || 'Please confirm', message, { danger: danger }).then(function(ok) {
         if (!ok) return;
+        if (isSubmit && form) {
+          form.dataset.lfConfirmed = '1';
+          if (form.requestSubmit) form.requestSubmit(el);
+          else { if (el.name) { var hidden=document.createElement('input'); hidden.type='hidden'; hidden.name=el.name; hidden.value=el.value; form.appendChild(hidden); } form.submit(); }
+          setTimeout(function(){ delete form.dataset.lfConfirmed; }, 0);
+          return;
+        }
+        if (el.tagName === 'A' && el.href) { window.location.href = el.href; return; }
         el.dataset.lfConfirmed = '1';
         el.click();
       });
@@ -329,8 +432,23 @@
       document.body.style.overflow = '';
     });
 
-    // HTMX toast listener
+    // HTMX loading + toast listeners
+    function lfIsPollingRequest(evt) {
+      var elt = evt.detail && evt.detail.elt;
+      if (!elt) return false;
+      var trigger = (elt.getAttribute('hx-trigger') || '');
+      if (trigger.indexOf('every') !== -1) return true;
+      var path = (evt.detail.pathInfo && evt.detail.pathInfo.requestPath) || (elt.getAttribute('hx-get') || '');
+      return /\/status(?:\?|$)/.test(path);
+    }
+    document.body.addEventListener('htmx:beforeRequest', function(evt) {
+      if (lfIsPollingRequest(evt) || (evt.detail.elt && evt.detail.elt.dataset.lfNoLoading === '1')) return;
+      evt.detail.elt.dataset.lfLoading = '1';
+      window.lfShowLoading(evt.detail.elt.dataset.lfLoadingMsg || 'Loading…');
+    });
     document.body.addEventListener('htmx:afterRequest', function(evt) {
+      var elt = evt.detail && evt.detail.elt;
+      if (elt && elt.dataset.lfLoading === '1') { delete elt.dataset.lfLoading; window.lfHideLoading(); }
       var xhr = evt.detail.xhr;
       if (!xhr) return;
       var trigger = xhr.getResponseHeader('HX-Trigger');
@@ -342,6 +460,14 @@
           window.lfShowToast(t.kind || 'ok', t.title || '', t.msg || '');
         }
       } catch(e) {}
+    });
+    document.body.addEventListener('htmx:responseError', function(evt) {
+      var elt = evt.detail && evt.detail.elt;
+      if (elt && elt.dataset.lfLoading === '1') { delete elt.dataset.lfLoading; window.lfHideLoading(); }
+    });
+    document.body.addEventListener('htmx:sendError', function(evt) {
+      var elt = evt.detail && evt.detail.elt;
+      if (elt && elt.dataset.lfLoading === '1') { delete elt.dataset.lfLoading; window.lfHideLoading(); }
     });
     document.body.addEventListener('htmx:afterSwap', window.lfWrapSelects);
 

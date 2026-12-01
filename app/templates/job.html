@@ -17,7 +17,7 @@
 
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
       {% if job.search_id %}
-      <form method="post" action="/searches/{{ job.search_id }}/rerun" style="margin:0;">
+      <form method="post" action="/searches/{{ job.search_id }}/rerun" style="margin:0;" data-lf-confirm="Rerun this search? Credits may be reserved for the new job." data-lf-confirm-title="Rerun search">
         <input type="hidden" name="target_count" value="{{ target_cnt }}">
         <button type="submit" class="lf-btn lf-ghost" style="padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surf);color:var(--fg);font-size:13px;font-weight:700;min-height:38px;">
           Re-run search
@@ -25,7 +25,7 @@
       </form>
       {% endif %}
       {% if st == 'queued' %}
-      <form method="post" action="/jobs/{{ job.id }}/cancel" style="margin:0;">
+      <form method="post" action="/jobs/{{ job.id }}/cancel" style="margin:0;" data-lf-confirm="Cancel this queued job?" data-lf-confirm-title="Cancel job" data-lf-confirm-danger="1">
         <button type="submit" class="lf-btn lf-btn-ghost-danger" style="padding:8px 14px;border-radius:10px;font-size:13px;font-weight:700;min-height:38px;">
           Cancel queued job
         </button>

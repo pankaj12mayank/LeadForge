@@ -59,7 +59,7 @@
   </div>
 
   <div id="lf-pay-{{ p.id }}" hidden style="border-top:1px solid var(--line);padding-top:14px;">
-    <form method="post" action="/admin/payment-providers/{{ p.id }}/edit" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+    <form method="post" action="/admin/payment-providers/{{ p.id }}/edit" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;" data-lf-confirm="Save payment gateway credentials/settings? Checkout behavior may change." data-lf-confirm-title="Save gateway settings">
       <label class="lf-field">Name <input class="lf-in" name="display_name" value="{{ p.name }}" required></label>
       <label class="lf-field">Base URL <input class="lf-in" name="base_url" value="{{ p.base_url }}"></label>
       <label class="lf-field">{{ key_label }} <input class="lf-in" name="key_id" type="password" placeholder="{{ p.secret_mask or 'new ' ~ key_label|lower }}" autocomplete="new-password"></label>

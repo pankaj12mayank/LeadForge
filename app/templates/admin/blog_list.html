@@ -107,7 +107,7 @@
                 <a href="/admin/blog/{{ p.id }}/edit" class="lf-btn lf-ghost"
                    style="padding:7px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-size:13px;font-weight:700;min-height:38px;text-decoration:none;">Edit</a>
 
-                <form method="post" action="/admin/blog/{{ p.id }}/publish" style="margin:0;">
+                <form method="post" action="/admin/blog/{{ p.id }}/publish" style="margin:0;" data-lf-confirm="{{ 'Unpublish this article? It will be removed from the public site.' if p.is_published else 'Publish this article to the public site?' }}" data-lf-confirm-title="{{ 'Unpublish article' if p.is_published else 'Publish article' }}" {{ 'data-lf-confirm-danger="1"' if p.is_published else '' }}>
                   <button type="submit" class="lf-btn lf-ghost"
                           style="padding:7px 12px;border:1px solid var(--line);border-radius:10px;background:transparent;color:{{ 'var(--mut)' if p.is_published else 'var(--ok)' }};font-size:13px;font-weight:700;min-height:38px;cursor:pointer;">
                     {{ 'Unpublish' if p.is_published else 'Publish' }}

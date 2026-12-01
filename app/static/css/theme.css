@@ -130,7 +130,11 @@ html, body {
   .lf-prog,
   .lf-toast,
   .lf-modal,
-  .lf-view {
+  .lf-view,
+  .lf-loading,
+  .lf-loading-cube,
+  .lf-loading-orbit,
+  .lf-loading-bar span {
     animation-duration: 0.01ms !important;
     animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
@@ -393,6 +397,34 @@ select.lf-select-wrapped {
 .lf-form {
   animation: lf-fade 0.35s both;
 }
+
+/* ---------- Global 3D Loading Overlay ---------- */
+.lf-loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(8,10,14,.18);backdrop-filter:blur(8px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .22s ease,visibility .22s ease;z-index:12000}
+.lf-loading.is-visible{opacity:1;visibility:visible}
+.lf-loading-card{display:flex;align-items:center;gap:22px;padding:22px 26px;border-radius:24px;background:color-mix(in srgb,var(--surf) 92%, transparent);border:1px solid var(--line);box-shadow:var(--shadow-h),0 0 0 1px rgba(255,255,255,.03);transform:translateY(8px) scale(.985);transition:transform .22s ease}
+.lf-loading.is-visible .lf-loading-card{transform:translateY(0) scale(1)}
+.lf-loading-scene{position:relative;width:84px;height:84px;perspective:600px;flex:0 0 84px}
+.lf-loading-orbit{position:absolute;inset:-10px;border-radius:50%;border:1px solid color-mix(in srgb,var(--acc) 30%, transparent)}
+.lf-loading-orbit-a{transform:rotateX(68deg);animation:lf-orbit 2.8s linear infinite}
+.lf-loading-orbit-b{inset:-2px;border-color:color-mix(in srgb,var(--acc2) 28%, transparent);transform:rotateY(68deg);animation:lf-orbit-rev 3.4s linear infinite}
+.lf-loading-cube{position:absolute;top:17px;left:17px;width:50px;height:50px;transform-style:preserve-3d;animation:lf-cube-spin 3.2s cubic-bezier(.4,0,.2,1) infinite}
+.lf-loading-face{position:absolute;width:50px;height:50px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--surf2) 86%, var(--bg));border:1px solid color-mix(in srgb,var(--acc) 28%, var(--line));box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.lf-loading-face-front{transform:translateZ(25px);background:color-mix(in srgb,var(--surf) 88%, var(--bg))}
+.lf-loading-face-back{transform:rotateY(180deg) translateZ(25px)}
+.lf-loading-face-right{transform:rotateY(90deg) translateZ(25px);background:color-mix(in srgb,var(--acc) 10%, var(--surf2))}
+.lf-loading-face-left{transform:rotateY(-90deg) translateZ(25px)}
+.lf-loading-face-top{transform:rotateX(90deg) translateZ(25px);background:color-mix(in srgb,var(--acc2) 10%, var(--surf2))}
+.lf-loading-face-bottom{transform:rotateX(-90deg) translateZ(25px)}
+.lf-loading-dot{width:10px;height:10px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 6px color-mix(in srgb,var(--acc) 14%, transparent);animation:lf-pulse 1.8s ease-in-out infinite}
+.lf-loading-copy{min-width:180px}
+.lf-loading-brand{font-family:'Sora',sans-serif;font-size:14px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+.lf-loading-msg{margin-top:4px;font-size:16px;font-weight:700;color:var(--fg)}
+.lf-loading-bar{margin-top:12px;height:4px;border-radius:999px;background:var(--surf2);overflow:hidden}
+.lf-loading-bar span{display:block;width:45%;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--acc),var(--acc2));animation:lf-loading-bar 1.2s ease-in-out infinite}
+@keyframes lf-cube-spin{0%{transform:rotateX(-18deg) rotateY(0deg)}50%{transform:rotateX(18deg) rotateY(180deg)}100%{transform:rotateX(-18deg) rotateY(360deg)}}
+@keyframes lf-orbit{from{transform:rotateX(68deg) rotateZ(0deg)}to{transform:rotateX(68deg) rotateZ(360deg)}}
+@keyframes lf-orbit-rev{from{transform:rotateY(68deg) rotateZ(360deg)}to{transform:rotateY(68deg) rotateZ(0deg)}}
+@keyframes lf-loading-bar{0%{transform:translateX(-120%)}100%{transform:translateX(260%)}}
 
 @keyframes lf-spin {
   to { transform: rotate(360deg); }

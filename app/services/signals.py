@@ -1,7 +1,8 @@
-"""Provenance-backed export signals and public proof counters.
+"""Capture/verification signals and public proof counters.
 
 Every value here is derived from persisted pipeline rows. Nothing is invented,
-and no customer names or testimonials are fabricated.
+no customer names or testimonials are fabricated, and per-lead origin keys are
+never returned to user-facing code.
 """
 from __future__ import annotations
 
@@ -31,7 +32,7 @@ def _rows_for(db: Session, model, lead_ids: list[int]) -> list[Any]:
 
 
 def lead_signal_map(db: Session | None, leads: list[Lead]) -> dict[int, dict[str, Any]]:
-    """Return per-lead provenance/verification facts for export enrichment."""
+    """Return per-lead capture/verification facts for export enrichment."""
     if not db or not leads:
         return {}
     ids = [lead.id for lead in leads if lead.id]
@@ -72,10 +73,6 @@ def lead_signal_map(db: Session | None, leads: list[Lead]) -> dict[int, dict[str
         else:
             label = "unverified"
         result[lead_id] = {
-            "source_key": row.source_key if row else None,
-            "source_type": row.source_type if row else None,
-            "source_url": row.source_url if row else None,
-            "query_hash": row.query_hash if row else None,
             "captured_at": captured.isoformat() if captured else "",
             "verified_fields": valid_counts.get(lead_id, 0),
             "signal_label": label,
@@ -95,21 +92,15 @@ def proof_counters(db: Session) -> dict[str, Any]:
         .filter(LeadVerification.status.in_(_VALID_STATUSES))
         .scalar() or 0
     )
-    source_families = int(
-        db.query(func.count(func.distinct(Lead.source)))
-        .filter(Lead.source.isnot(None))
-        .scalar() or 0
-    )
     jobs_done = int(
         db.query(func.count(Job.id)).filter(Job.status == JobStatus.done).scalar() or 0
     )
     return {
         "leads": leads,
-        "leads_with_provenance": provenance,
+        "leads_with_capture_record": provenance,
         "leads_with_verified_fields": verified,
-        "source_families": source_families,
         "delivered_jobs": jobs_done,
-        "provenance_pct": round(100 * provenance / leads, 1) if leads else 0.0,
+        "capture_pct": round(100 * provenance / leads, 1) if leads else 0.0,
         "verification_pct": round(100 * verified / leads, 1) if leads else 0.0,
         "export_formats": ["CSV", "XLSX"],
     }

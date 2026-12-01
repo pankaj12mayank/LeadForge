@@ -4,7 +4,7 @@
 {% block title %}Admin Lead Search — LeadForge{% endblock %}
 
 {% block content %}
-{% set src_info = source_summary if source_summary is defined else {'ready_count': 0, 'total': 0, 'ready_names': []} %}
+{% set src_info = source_summary if source_summary is defined else {'ready_count': 0, 'total': 0} %}
 <div class="lf-view lf-workspace lf-workspace-lead-search" style="display:flex;flex-direction:column;gap:22px;width:100%;">
 
   <!-- PLATFORM STATS STRIP -->
@@ -12,7 +12,7 @@
     {{ stat_card("Platform leads", stats.total_leads, note="Across all workspaces", points="0,24 18,20 36,16 54,14 72,8 90,4", stroke="var(--acc)") }}
     {{ stat_card("Hot prospects (≥80)", stats.hot_leads, note="High-intent ICP matches", points="0,26 18,22 36,18 54,16 72,10 90,6", stroke="var(--ok)") }}
     {{ stat_card("Emails found", stats.with_email, note="Enriched contact records", points="0,22 18,18 36,15 54,12 72,9 90,5", stroke="var(--acc2)") }}
-    {{ stat_card("Total searches", stats.searches_count, note=src_info.ready_count ~ " ready sources", points="0,20 18,18 36,14 54,12 72,10 90,6", stroke="var(--warn)") }}
+    {{ stat_card("Total searches", stats.searches_count, note=src_info.ready_count ~ " connections ready", points="0,20 18,18 36,14 54,12 72,10 90,6", stroke="var(--warn)") }}
   </div>
 
   <!-- ADMIN LEAD SEARCH LAUNCHER -->
@@ -24,9 +24,8 @@
         <p style="margin:6px 0 0;font-size:13px;color:var(--mut);line-height:1.5;">Execute a live sourcing, enrichment, and scoring job for any workspace — or run an admin test without consuming tenant credits.</p>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <a href="/admin/providers" class="mono lf-link" style="font-size:12px;color:{{ 'var(--ok)' if src_info.ready_count > 0 else 'var(--warn)' }};font-weight:700;padding:6px 12px;border-radius:9px;background:var(--surf2);border:1px solid var(--line);"
-           title="{{ src_info.ready_names|join(', ') if src_info.ready_names else 'Configure sources' }}">
-          {{ src_info.ready_count }} / {{ src_info.total }} sources ready &rarr;
+        <a href="/admin/providers" class="mono lf-link" style="font-size:12px;color:{{ 'var(--ok)' if src_info.ready_count > 0 else 'var(--warn)' }};font-weight:700;padding:6px 12px;border-radius:9px;background:var(--surf2);border:1px solid var(--line);">
+          {{ src_info.ready_count }} / {{ src_info.total }} connections ready &rarr;
         </a>
         <a href="/admin/jobs" class="lf-btn lf-ghost" style="padding:6px 12px;border:1px solid var(--line);border-radius:9px;font-size:12px;font-weight:700;min-height:32px;">Jobs monitor</a>
       </div>
@@ -39,7 +38,7 @@
       <button type="button" class="lf-pill" onclick="lfAdminApplyPreset('Healthcare clinic directors in Delhi NCR', 'Clinic Director', 'Delhi NCR', 'Healthcare', '11-50')">Healthcare directors · Delhi</button>
     </div>
 
-    <form method="post" action="/admin/lead-search/run" style="margin-top:16px;display:flex;flex-direction:column;gap:14px;">
+    <form method="post" action="/admin/lead-search/run" style="margin-top:16px;display:flex;flex-direction:column;gap:14px;" data-lf-confirm="Run this admin search? The pipeline will start immediately." data-lf-confirm-title="Run admin search">
       <div style="padding:14px 16px;border-radius:14px;background:var(--bg);border:1px solid var(--line);display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
         <label style="font-size:12px;font-weight:700;color:var(--fg);">Role / Title
           <input id="agf-role" name="role" class="lf-in" placeholder="e.g. CTO, Founder" oninput="lfAdminSyncPrompt()"
@@ -162,28 +161,18 @@
           <option value="disqualified" {{ 'selected' if status == 'disqualified' else '' }}>Disqualified</option>
         </select>
 
-        {% if available_sources %}
-        <select name="source" aria-label="Source" class="lf-in" onchange="htmx.trigger('#admin-leads-filter-form', 'submit')"
-          style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font-size:13px;min-height:40px;">
-          <option value="">All Sources</option>
-          {% for src_name in available_sources %}
-          <option value="{{ src_name }}" {{ 'selected' if source == src_name else '' }}>{{ src_name }}</option>
-          {% endfor %}
-        </select>
-        {% endif %}
-
         <select name="sort" aria-label="Sort" class="lf-in" onchange="htmx.trigger('#admin-leads-filter-form', 'submit')"
           style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font-size:13px;min-height:40px;">
           <option value="score" {{ 'selected' if sort == 'score' else '' }}>Sort by Score</option>
           <option value="date" {{ 'selected' if sort == 'date' else '' }}>Sort by Date</option>
         </select>
 
-        {% if q or org_id_filter or search_id_filter or tier or status or source %}
+        {% if q or org_id_filter or search_id_filter or tier or status %}
         <a href="/admin/lead-search" class="lf-btn lf-ghost" style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;font-size:12px;font-weight:700;min-height:40px;color:var(--mut);">Clear</a>
         {% endif %}
       </div>
 
-      {% set exp_qs = ('&org_id=' ~ org_id_filter if org_id_filter else '') ~ ('&search_id=' ~ search_id_filter if search_id_filter else '') ~ ('&q=' ~ q|urlencode if q else '') ~ ('&tier=' ~ tier if tier else '') ~ ('&status=' ~ status if status else '') ~ ('&source=' ~ source if source else '') %}
+      {% set exp_qs = ('&org_id=' ~ org_id_filter if org_id_filter else '') ~ ('&search_id=' ~ search_id_filter if search_id_filter else '') ~ ('&q=' ~ q|urlencode if q else '') ~ ('&tier=' ~ tier if tier else '') ~ ('&status=' ~ status if status else '') %}
       <div style="display:flex;align-items:center;gap:8px;">
         <a href="/admin/lead-search/export?fmt=csv{{ exp_qs }}" class="lf-btn lf-ghost" style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-size:12px;font-weight:700;min-height:40px;">CSV</a>
         <a href="/admin/lead-search/export?fmt=xlsx{{ exp_qs }}" class="lf-btn lf-ghost" style="padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-size:12px;font-weight:700;min-height:40px;">Excel</a>
@@ -202,7 +191,6 @@
             <th style="padding:12px 14px;font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;">Company &amp; Title</th>
             <th style="padding:12px 14px;font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;">Contact</th>
             <th style="padding:12px 14px;font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;">Organization</th>
-            <th style="padding:12px 14px;font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;">Source</th>
             <th style="padding:12px 16px;font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;text-align:right;">Inspect</th>
           </tr>
         </thead>
@@ -231,9 +219,7 @@
             <td style="padding:13px 14px;font-size:13px;font-weight:600;color:var(--fg);">
               {{ orgs.get(l.org_id, 'Org #' ~ l.org_id) }}
             </td>
-            <td class="mono" style="padding:13px 14px;font-size:12px;color:var(--mut);">
-              {{ l.source or '—' }}
-            </td>
+
             <td style="padding:13px 16px;text-align:right;white-space:nowrap;">
               <button type="button" onclick="lfOpenAdminLead({{ l.id }})" class="lf-btn lf-ghost" style="padding:6px 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font-size:12px;font-weight:700;min-height:32px;">Details</button>
             </td>
@@ -256,7 +242,7 @@
           <div><div style="font-size:11px;color:var(--mut);font-weight:700;">EMAIL</div><div class="mono">{{ l.email or '—' }}</div></div>
           <div><div style="font-size:11px;color:var(--mut);font-weight:700;">PHONE</div><div class="mono">{{ l.phone or '—' }}</div></div>
           <div><div style="font-size:11px;color:var(--mut);font-weight:700;">DOMAIN</div><div class="mono">{{ l.domain or '—' }}</div></div>
-          <div><div style="font-size:11px;color:var(--mut);font-weight:700;">SOURCE</div><div class="mono">{{ l.source or '—' }}</div></div>
+
         </div>
         {% if l.pain_point %}<div style="padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-size:13px;"><strong>Pain point:</strong> {{ l.pain_point }}</div>{% endif %}
         {% if l.reason %}<div style="padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-size:13px;"><strong>Score reasoning:</strong> {{ l.reason }}</div>{% endif %}

@@ -45,7 +45,8 @@
       {% for group in groups %}
       <form method="post" action="/admin/cms/{{ group.key }}/save"
             class="lf-cms-card {{ '' if loop.first else 'is-hidden' }}"
-            data-cms-form="{{ group.key }}">
+            data-cms-form="{{ group.key }}"
+            data-lf-confirm="Save changes to this CMS section? Updates go live immediately." data-lf-confirm-title="Save CMS section">
 
         <div class="lf-cms-card-head">
           <div>

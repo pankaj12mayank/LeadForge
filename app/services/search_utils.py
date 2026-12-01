@@ -55,14 +55,10 @@ def active_source_summary(db: Session) -> dict[str, Any]:
     rows = db.query(ProviderConfig).order_by(ProviderConfig.id).all()
     lead_views = [provider_view(row) for row in rows if is_lead_provider(row)]
     ready = [v for v in lead_views if v["is_ready"]]
-    discovery = [v for v in ready if v["kind"] in {"source", "custom"} or v["is_public"]]
-    enrichment = [v for v in ready if v["kind"] == "enrichment"]
+    # Never expose provider/source names to UI - only readiness counts.
     return {
         "total": len(lead_views),
         "ready_count": len(ready),
-        "ready_names": [v["name"] for v in ready],
-        "discovery_names": [v["name"] for v in discovery],
-        "enrichment_names": [v["name"] for v in enrichment],
     }
 
 
@@ -74,7 +70,6 @@ def apply_lead_filters(
     search_id: int | None = None,
     tier: str | None = None,
     status: str | None = None,
-    source: str | None = None,
     sort: str = "score",
 ):
     """Apply uniform filtering and sorting to a SQLAlchemy Lead query."""
@@ -97,8 +92,6 @@ def apply_lead_filters(
         query = query.filter(Lead.tier == tier)
     if status:
         query = query.filter(Lead.status == status)
-    if source:
-        query = query.filter(Lead.source == source)
 
     if sort == "date":
         return query.order_by(Lead.created_at.desc())
@@ -125,7 +118,6 @@ def lead_export_rows(
             "phone": l.phone,
             "linkedin_url": l.linkedin_url,
             "location": l.location,
-            "source": l.source,
             "score": l.score,
             "tier": l.tier,
             "pain_point": l.pain_point,
@@ -133,10 +125,6 @@ def lead_export_rows(
             "opener": l.opener,
             "status": l.status,
             "created_at": str(l.created_at),
-            "source_key": facts.get("source_key"),
-            "source_type": facts.get("source_type"),
-            "source_url": facts.get("source_url"),
-            "query_hash": facts.get("query_hash"),
             "captured_at": facts.get("captured_at", ""),
         }
         if signal_addon:

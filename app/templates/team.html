@@ -27,7 +27,7 @@
       <h2 style="margin:0;font-size:20px;color:var(--fg);">Add a team member</h2>
       <p style="margin:5px 0 0;font-size:13px;color:var(--mut);">They sign in on this same URL and share workspace credits and leads. Only the owner can manage seats and billing.</p>
     </div>
-    <form method="post" action="/team/add" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;align-items:end;">
+    <form method="post" action="/team/add" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;align-items:end;" data-lf-confirm="Add this team member? They will get access to this workspace and shared credits." data-lf-confirm-title="Add team member">
       <label style="font-size:13px;font-weight:700;color:var(--fg);">Name
         <input name="name" class="lf-in" placeholder="e.g. Priya Sharma" style="width:100%;box-sizing:border-box;margin-top:6px;">
       </label>

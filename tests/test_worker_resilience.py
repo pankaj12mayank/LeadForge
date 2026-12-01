@@ -84,7 +84,7 @@ def test_lifespan_skips_embedded_worker_when_db_unreachable(monkeypatch, caplog)
     def _must_not_start(*_args, **_kwargs):
         raise AssertionError("embedded worker must not start without a database")
 
-    monkeypatch.delenv("LF_DISABLE_EMBEDDED_WORKER", raising=False)
+    monkeypatch.setattr(mainmod.settings, "LF_DISABLE_EMBEDDED_WORKER", False)
     monkeypatch.setattr(mainmod, "database_status", lambda: (False, "connection refused"))
     monkeypatch.setattr(worker, "run_forever", _must_not_start)
     monkeypatch.setattr(mainmod, "_worker_thread", None)

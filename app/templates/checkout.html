@@ -33,11 +33,11 @@
 
     {% if payment.checkout_url %}
     <a id="lf-pay-button" href="{{ payment.checkout_url }}" class="lf-btn lf-primary-btn"
+       data-lf-confirm="Continue to secure checkout and pay {{ '{:,}'.format(selected_plan.price_inr) }}?" data-lf-confirm-title="Confirm payment"
        style="width:100%;border:0;border-radius:12px;background:var(--acc);color:var(--accfg);font-weight:700;min-height:46px;display:flex;align-items:center;justify-content:center;text-decoration:none;">
       Continue to Stripe &middot; Pay &#8377;{{ '{:,}'.format(selected_plan.price_inr) }}
     </a>
-    <div style="font-size:12px;color:var(--mut);text-align:center;">You will return here automatically after payment. Your plan and credits activate after Stripe verification.</div>
-    <script>window.setTimeout(function(){window.location.replace({{ payment.checkout_url|tojson }});}, 600);</script>
+    <div style="font-size:12px;color:var(--mut);text-align:center;">Confirm to continue. You will return here after payment; your plan and credits activate after verification.</div>
     {% else %}
     <div class="lf-ws-note" style="color:var(--bad);">Stripe did not return a checkout URL. No payment was charged.</div>
     {% endif %}

@@ -329,12 +329,13 @@ The suite (17 tests) uses embedded PostgreSQL via `pgserver`; current status: **
 
 ## Deployment
 
-No Docker required.
+Docker is optional; the app also runs directly on a VPS or PaaS.
 
+- **Docker (simplest managed stack):** copy `.env.example` to `.env`, set at least `APP_ENV=prod`, a unique `SECRET_KEY`, public HTTPS `BASE_URL`, a URL-safe `POSTGRES_PASSWORD`, Stripe/SMTP values, then run `docker compose up -d --build`. Compose starts Postgres, runs migrations + seed on the web container, serves the app on `${PORT:-8000}`, and runs the queue worker as a separate service. Check readiness with `docker compose exec web python scripts/launch_readiness.py`. See `docs/PRODUCTION_SETUP.md`.
 - **Render / Railway:** `Procfile` + `render.yaml` define one web service (with the built-in worker) and managed Postgres. Release command: `alembic upgrade head && python -m scripts.seed`. Deploy by pushing to git. See [docs/DEPLOY.md](docs/DEPLOY.md).
 - **VPS (Ubuntu):** `scripts/setup_vps.sh` installs Postgres, the venv, dependencies, migrations, seed, a `leadforge-web` systemd unit, Caddy HTTPS, and `pg_dump` backups. Use `scripts/update.sh` and `scripts/rollback.sh` for releases.
 
-Set the production environment variables in the host dashboard (especially `APP_ENV=prod`, a strong `SECRET_KEY`, and all provider keys).
+Set the production environment variables in the host dashboard or `.env` (especially `APP_ENV=prod`, a strong `SECRET_KEY`, `TRUSTED_PROXY_CIDRS` behind a reverse proxy, and all provider keys). Never commit `.env`.
 
 ---
 

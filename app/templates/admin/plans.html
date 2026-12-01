@@ -7,7 +7,7 @@
 
   <div id="plans-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:20px;">
     {% for p in plans %}
-    <form method="post" action="/admin/plans/{{ p.id }}/edit"
+    <form method="post" action="/admin/plans/{{ p.id }}/edit" data-lf-confirm="Save changes to this plan? Pricing/features affect entitlements." data-lf-confirm-title="Update plan"
           class="lf-card lf-card-static" style="padding:28px;border:1px solid var(--line);border-radius:22px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:18px;">
       
       <div style="display:flex;justify-content:space-between;align-items:center;">

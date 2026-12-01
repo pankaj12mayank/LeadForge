@@ -30,10 +30,15 @@
            style="padding:8px 13px;border:1px solid var(--line);border-radius:10px;color:var(--acc);font-size:13px;font-weight:700;min-height:40px;text-decoration:none;">Live &nearr;</a>
         {% endif %}
         <button type="submit" name="publish_action" value="draft" class="lf-btn lf-ghost"
+                data-lf-confirm="{{ 'Move this article to draft? It will be removed from the public site.' if post and post.is_published else 'Save this article as a draft?' }}"
+                data-lf-confirm-title="{{ 'Move to draft' if post and post.is_published else 'Save draft' }}"
+                {{ 'data-lf-confirm-danger="1"' if post and post.is_published else '' }}
                 style="padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--mut);font-size:13px;font-weight:700;min-height:40px;cursor:pointer;">
           {{ 'Move to draft' if post and post.is_published else 'Save draft' }}
         </button>
         <button type="submit" name="publish_action" value="publish" class="lf-btn lf-primary-btn"
+                data-lf-confirm="{{ 'Update this live article? Changes will be visible publicly.' if post and post.is_published else 'Publish this article to the public site?' }}"
+                data-lf-confirm-title="{{ 'Update live article' if post and post.is_published else 'Publish article' }}"
                 style="padding:9px 16px;border:0;border-radius:10px;background:var(--acc);color:var(--accfg);font-weight:700;font-size:13px;min-height:40px;cursor:pointer;">
           {{ 'Update live article' if post and post.is_published else 'Publish article' }}
         </button>

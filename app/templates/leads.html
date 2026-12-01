@@ -55,23 +55,13 @@
           <option value="disqualified" {% if status == 'disqualified' %}selected{% endif %}>Disqualified</option>
         </select>
 
-        {% if available_sources %}
-        <select name="source" aria-label="Filter by source" class="lf-in" onchange="htmx.trigger('#leads-filter-form', 'submit')"
-          style="padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;min-height:44px;cursor:pointer;">
-          <option value="">All Sources</option>
-          {% for src_name in available_sources %}
-          <option value="{{ src_name }}" {% if source == src_name %}selected{% endif %}>{{ src_name }}</option>
-          {% endfor %}
-        </select>
-        {% endif %}
-
         <select name="sort" aria-label="Sort leads" class="lf-in" onchange="htmx.trigger('#leads-filter-form', 'submit')"
           style="padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font-size:14px;min-height:44px;cursor:pointer;">
           <option value="score" {% if sort == 'score' %}selected{% endif %}>Sort by Score</option>
           <option value="date" {% if sort == 'date' %}selected{% endif %}>Sort by Date</option>
         </select>
 
-        {% if q or tier or status or source or search_id %}
+        {% if q or tier or status or search_id %}
         <a href="/leads" class="lf-btn lf-ghost" style="padding:10px 12px;border:1px solid var(--line);border-radius:12px;font-size:13px;font-weight:700;min-height:44px;text-decoration:none;color:var(--mut);">
           Clear
         </a>
@@ -79,7 +69,7 @@
       </div>
 
       <!-- Export Actions -->
-      {% set exp_qs = ('&search_id=' ~ search_id if search_id else '') ~ ('&q=' ~ q|urlencode if q else '') ~ ('&tier=' ~ tier if tier else '') ~ ('&status=' ~ status if status else '') ~ ('&source=' ~ source if source else '') %}
+      {% set exp_qs = ('&search_id=' ~ search_id if search_id else '') ~ ('&q=' ~ q|urlencode if q else '') ~ ('&tier=' ~ tier if tier else '') ~ ('&status=' ~ status if status else '') %}
       <div style="display:flex;align-items:center;gap:8px;">
         <a href="/leads/export?fmt=csv{{ exp_qs }}" class="lf-btn lf-ghost" style="padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surf2);color:var(--fg);font-size:13px;font-weight:700;min-height:44px;text-decoration:none;">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
@@ -98,7 +88,8 @@
 
     <!-- Bulk Action Header -->
     <form id="leads-bulk-form" method="post" action="/leads/bulk"
-          hx-post="/leads/bulk" hx-target="#leads-table-container" hx-select="#leads-table-container">
+          hx-post="/leads/bulk" hx-target="#leads-table-container" hx-select="#leads-table-container"
+          data-lf-confirm="Apply this status to selected leads?" data-lf-confirm-title="Update selected leads">
       <div style="padding:14px 24px;border-bottom:1px solid var(--line);background:var(--surf2);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
         <div style="display:flex;align-items:center;gap:12px;">
           <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--fg);cursor:pointer;">
@@ -247,8 +238,8 @@
               <div class="mono" style="color:var(--fg);margin-top:2px;">{{ l.phone or '—' }}</div>
             </div>
             <div>
-              <div style="font-size:11px;color:var(--mut);font-weight:700;">LOCATION / SOURCE</div>
-              <div style="color:var(--fg);margin-top:2px;">{{ l.location or '—' }}{% if l.source %} &bull; <span class="mono">{{ l.source }}</span>{% endif %}</div>
+              <div style="font-size:11px;color:var(--mut);font-weight:700;">LOCATION</div>
+              <div style="color:var(--fg);margin-top:2px;">{{ l.location or '—' }}</div>
             </div>
             <div>
               <div style="font-size:11px;color:var(--mut);font-weight:700;">DOMAIN / LINKEDIN</div>
@@ -334,10 +325,16 @@
   }
 
   function lfMarkStatus(id, statusVal) {
-    htmx.ajax('POST', '/leads/bulk', {
-      values: { ids: String(id), status: statusVal || 'contacted' },
-      target: '#leads-table-container',
-      select: '#leads-table-container'
+    var status = statusVal || 'contacted';
+    var dangerous = status === 'disqualified';
+    var msg = dangerous ? 'Mark this lead as disqualified? You can change status later.' : 'Mark this lead as ' + status + '?';
+    window.lfConfirm(dangerous ? 'Disqualify lead' : 'Update lead status', msg, {danger: dangerous}).then(function(ok) {
+      if (!ok) return;
+      htmx.ajax('POST', '/leads/bulk', {
+        values: { ids: String(id), status: status },
+        target: '#leads-table-container',
+        select: '#leads-table-container'
+      });
     });
   }
 

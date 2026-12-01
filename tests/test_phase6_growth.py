@@ -14,6 +14,7 @@ from app.models import (
     Plan, Role, Subscription, SubStatus, User,
 )
 from app.services import byo, signals
+from app.services.exporter import FORBIDDEN_EXPORT_KEYS, iter_csv
 from app.services.search_utils import lead_export_rows
 
 
@@ -78,23 +79,38 @@ def test_export_includes_provenance_and_signal_addon(db):
     db.refresh(lead)
     rows = lead_export_rows([lead], db=db, signal_addon=True)
     row = rows[0]
-    assert row["source_key"] == "websearch"
-    assert row["source_url"] == "https://acme.test"
-    assert row["query_hash"] == "abc123"
+    # Lead origin/source provenance must never be exposed to users.
+    for hidden in ("source", "source_key", "source_type", "source_url", "query_hash"):
+        assert hidden not in row
     assert row["captured_at"]
     assert row["verified_fields"] >= 1
     assert row["signal_label"] in {"fresh+verified", "fresh", "verified"}
 
     gated = lead_export_rows([lead], db=db, signal_addon=False)[0]
     assert "signal_label" not in gated
-    assert gated["source_key"] == "websearch"
+    for hidden in ("source", "source_key", "source_type", "source_url", "query_hash"):
+        assert hidden not in gated
+
+
+def test_exporter_drops_forbidden_keys_even_if_supplied():
+    row = {"name": "Alice", "source": "websearch", "source_key": "apollo",
+           "query_hash": "abc123", "raw": "secret-provider-payload"}
+    payload = b"".join(iter_csv([row])).decode("utf-8")
+    header = payload.splitlines()[0].split(",")
+    for hidden in FORBIDDEN_EXPORT_KEYS:
+        assert hidden not in header
+    assert "websearch" not in payload
+    assert "apollo" not in payload
+    assert "secret-provider-payload" not in payload
 
 
 def test_export_endpoint_applies_signal_addon(client):
     api, _owner, _org, _plan, _lead = client
     response = api.get("/leads/export?fmt=csv")
     assert response.status_code == 200, response.text
-    assert "source_key" in response.text
+    header = response.text.splitlines()[0]
+    for hidden in ("source", "source_key", "source_type", "source_url", "query_hash"):
+        assert hidden not in header.split(",")
     assert "signal_label" in response.text
     assert "X-Suppressed-Leads" in response.headers
 
@@ -104,7 +120,8 @@ def test_public_proof_and_compare_pages_are_aggregate_only(client):
     proof = api.get("/proof")
     assert proof.status_code == 200, proof.text
     assert "PROOF, NOT PROMISES" in proof.text
-    assert "provenance" in proof.text.lower()
+    assert "capture record" in proof.text.lower()
+    assert "source-provenance" not in proof.text.lower()
     assert "Alice" not in proof.text
     assert "example.test" not in proof.text
 
@@ -117,7 +134,7 @@ def test_public_proof_and_compare_pages_are_aggregate_only(client):
 def test_proof_counters_come_from_real_rows(db):
     counters = signals.proof_counters(db)
     assert counters["leads"] >= 1
-    assert 0 <= counters["provenance_pct"] <= 100
+    assert 0 <= counters["capture_pct"] <= 100
     assert "CSV" in counters["export_formats"]
 
 
@@ -177,6 +194,7 @@ def test_proof_page_uses_aggregate_counter_helper(db):
     # Helper returns only counts/percentages, no row payloads.
     counters = signals.proof_counters(db)
     assert set(counters).issuperset({
-        "leads", "provenance_pct", "verification_pct", "delivered_jobs", "source_families"
+        "leads", "capture_pct", "verification_pct", "delivered_jobs"
     })
+    assert "source_families" not in counters
     assert all(not isinstance(v, dict) for v in counters.values())

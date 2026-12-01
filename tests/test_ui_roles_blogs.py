@@ -463,7 +463,7 @@ def test_admin_provider_toggle_and_ssrf_guard(db):
 
             page = client.get("/admin/providers")
             assert page.status_code == 200
-            assert "Email enrichment waterfall" in page.text
+            assert "Email enrichment" in page.text
             assert "Needs API Key" in page.text
     finally:
         app.dependency_overrides.clear()

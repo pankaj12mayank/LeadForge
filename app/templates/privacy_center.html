@@ -11,7 +11,7 @@
 
   <div class="lf-card lf-card-static" style="padding:22px 24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);">
     <h3 style="margin:0 0 12px;font-size:17px;color:var(--fg);">Submit a DSAR</h3>
-    <form method="post" action="/team/privacy/requests" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:end;">
+    <form method="post" action="/team/privacy/requests" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:end;" data-lf-confirm="Submit this data rights request? Delete/opt-out requests may permanently suppress data." data-lf-confirm-title="Submit DSAR" data-lf-confirm-danger="1">
       <label style="font-size:13px;font-weight:700;color:var(--fg);">Type
         <select name="kind" class="lf-in" style="width:100%;margin-top:6px;">
           <option value="access">Access</option>
@@ -42,7 +42,7 @@
           <td>{{ row.sla }}</td><td>{{ row.due }}</td>
           <td style="display:flex;gap:8px;">
             {% if row.kind in ['access', 'export'] %}<a class="lf-link" style="color:var(--acc);" href="/team/privacy/requests/{{ row.id }}/download">Download</a>{% endif %}
-            <form method="post" action="/team/privacy/requests/{{ row.id }}/complete"><button type="submit" class="lf-btn lf-ghost" style="min-height:32px;padding:4px 10px;">Close</button></form>
+            <form method="post" action="/team/privacy/requests/{{ row.id }}/complete" data-lf-confirm="Close this privacy request? Delete/opt-out requests apply data removal or suppression and cannot be undone." data-lf-confirm-title="Close privacy request" data-lf-confirm-danger="1"><button type="submit" class="lf-btn lf-ghost" style="min-height:32px;padding:4px 10px;">Close</button></form>
           </td>
         </tr>
       {% endfor %}

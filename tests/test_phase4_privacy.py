@@ -163,7 +163,12 @@ def test_security_headers_and_public_legal_pages(client):
     assert health.status_code == 200
     assert health.headers["X-Content-Type-Options"] == "nosniff"
     assert health.headers["X-Frame-Options"] == "DENY"
-    assert "default-src 'self'" in health.headers["Content-Security-Policy"]
+    csp = health.headers["Content-Security-Policy"]
+    assert "default-src 'self'" in csp
+    assert "base-uri 'self'" in csp
+    assert "object-src 'none'" in csp
+    assert "frame-ancestors 'none'" in csp
+    assert "form-action 'self'" in csp
 
     dpa = api.get("/legal/dpa")
     assert dpa.status_code == 200 and "Data Processing Addendum" in dpa.text

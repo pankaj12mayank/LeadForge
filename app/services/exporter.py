@@ -14,13 +14,20 @@ _CHUNK_SIZE = 64 * 1024
 
 EXPORT_COLUMNS = [
     "name", "title", "company", "domain", "email", "email_status", "phone",
-    "linkedin_url", "location", "source", "score", "tier", "pain_point",
+    "linkedin_url", "location", "score", "tier", "pain_point",
     "reason", "opener", "status", "created_at",
-    # Phase 6 provenance / signal columns. Added at the end so existing column
-    # positions remain stable for current importers.
-    "source_key", "source_type", "source_url", "query_hash", "captured_at",
+    # Internal capture/verification facts are safe; origin keys are not.
+    "captured_at",
     "verified_fields", "signal_label", "signal_age_days",
 ]
+
+# Defense in depth: even if an upstream caller supplies these keys, they must
+# never appear in a member/admin/public export.
+FORBIDDEN_EXPORT_KEYS = frozenset({
+    "source", "source_key", "source_type", "source_url", "query_hash",
+    "raw", "source_families", "ready_names", "discovery_names",
+    "enrichment_names", "available_sources",
+})
 
 
 def sanitize_value(v: Any) -> Any:
@@ -41,6 +48,8 @@ def _export_row(lead: dict[str, Any]) -> dict[str, Any]:
     # Preserve extra keys (signal add-on is plan-gated) while keeping a stable base.
     columns = list(EXPORT_COLUMNS)
     for key in lead:
+        if key in FORBIDDEN_EXPORT_KEYS:
+            continue
         if key not in columns:
             columns.append(key)
     return {col: sanitize_value(lead.get(col)) for col in columns}
@@ -71,6 +80,8 @@ def iter_csv(leads: Iterable[dict[str, Any]]) -> Iterator[bytes]:
     for lead in iterator:
         row = _export_row(lead)
         for key in row:
+            if key in FORBIDDEN_EXPORT_KEYS:
+                continue
             if key not in fieldnames:
                 # Late keys are rare; keep the stream correct by widening in-place.
                 fieldnames.append(key)
@@ -93,6 +104,8 @@ def iter_xlsx(leads: Iterable[dict[str, Any]]) -> Iterator[bytes]:
     fieldnames = list(EXPORT_COLUMNS)
     for row in rows:
         for key in row:
+            if key in FORBIDDEN_EXPORT_KEYS:
+                continue
             if key not in fieldnames:
                 fieldnames.append(key)
     wb = Workbook(write_only=True)

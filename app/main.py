@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-import os
+import secrets
 import threading
 from contextlib import asynccontextmanager
 from urllib.parse import urlparse
@@ -131,7 +131,7 @@ async def lifespan(app: FastAPI):
 
     # Tests and dedicated-worker deployments must not run an embedded worker
     # inside the web process: leaked threads hold DB locks and cause deadlocks.
-    if os.getenv("LF_DISABLE_EMBEDDED_WORKER", "").strip().lower() in {"1", "true", "yes"}:
+    if settings.LF_DISABLE_EMBEDDED_WORKER:
         try:
             yield
         finally:
@@ -205,11 +205,16 @@ def create_app() -> FastAPI:
             response.headers.setdefault(
                 "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
             )
-            response.headers.setdefault(
-                "Content-Security-Policy",
-                "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
-                "script-src 'self' 'unsafe-inline'; connect-src 'self'",
+            csp = (
+                "default-src 'self'; base-uri 'self'; object-src 'none'; "
+                "frame-ancestors 'none'; form-action 'self'; "
+                "img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+                "font-src 'self' https://fonts.gstatic.com data:; "
+                "script-src 'self' 'unsafe-inline'; connect-src 'self'"
             )
+            if settings.is_prod:
+                csp += "; upgrade-insecure-requests"
+            response.headers.setdefault("Content-Security-Policy", csp)
             if settings.is_prod:
                 response.headers.setdefault(
                     "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
@@ -277,7 +282,7 @@ def create_app() -> FastAPI:
         """Counter + DB alert snapshot. Token protected when configured."""
         configured = settings.METRICS_TOKEN
         supplied = request.headers.get("x-metrics-token", "")
-        if configured and supplied != configured:
+        if configured and not secrets.compare_digest(supplied, configured):
             return JSONResponse({"detail": "Forbidden"}, status_code=403)
         db = SessionLocal()
         try:

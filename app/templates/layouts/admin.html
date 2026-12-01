@@ -52,7 +52,7 @@
         <div class="lf-nav-label">Integrations</div>
         <a href="/admin/providers" class="lf-nav {{ 'is-active' if active_page=='providers' else '' }}" style="display:flex;align-items:center;gap:12px;padding:8px 12px;border:0;border-radius:10px;background:{{ 'var(--surf2)' if active_page=='providers' else 'transparent' }};color:{{ 'var(--acc)' if active_page=='providers' else 'var(--fg)' }};font-weight:700;font-size:14px;min-height:38px;">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>
-          <span>Lead Sources</span>
+          <span>Data Connections</span>
         </a>
         <a href="/admin/ai-providers" class="lf-nav {{ 'is-active' if active_page=='ai_providers' else '' }}" style="display:flex;align-items:center;gap:12px;padding:8px 12px;border:0;border-radius:10px;background:{{ 'var(--surf2)' if active_page=='ai_providers' else 'transparent' }};color:{{ 'var(--acc)' if active_page=='ai_providers' else 'var(--fg)' }};font-weight:700;font-size:14px;min-height:38px;">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a7 7 0 0 0-7 7c0 2.4 1.2 4.5 3 5.8V18h8v-3.2A7 7 0 0 0 19 9a7 7 0 0 0-7-7z"></path><path d="M9 21h6"></path></svg>
@@ -115,7 +115,7 @@
       <div>
         {% set workspace_label = {
           'overview': 'Operations', 'users': 'Operations', 'jobs': 'Operations', 'lead_search': 'Lead Search', 'plans': 'Operations',
-          'providers': 'Lead sources', 'ai_providers': 'AI engine',
+          'providers': 'Data connections', 'ai_providers': 'AI engine',
           'payment_providers': 'Gateway setup', 'payments': 'Revenue',
           'cms': 'Content', 'blog': 'Article studio',
           'notifications': 'System', 'audit': 'System'

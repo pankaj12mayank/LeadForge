@@ -5,12 +5,15 @@ This file tracks real-world launch evidence. **Do not mark items complete withou
 ## Automated / local gates (already passed)
 
 - Phases 0–6: PASS (local automated gate). See `docs/audit/PHASE*_EVIDENCE.md`.
+- Re-audit hardening: PASS (local automated gate): 139 tests, 72% app coverage, Ruff/Bandit/detect-secrets/pip-audit clean, `docker compose config` valid. See `docs/audit/REAUDIT_ADDENDUM.md`.
 - Local dry-run proxy (Phase 2): 5×500 leads, `p95=18.22s`. Not real-provider staging.
+- `python scripts/launch_readiness.py` is a config checker, not proof of external evidence; local dev config correctly returns BLOCK/WARN until real prod values are supplied.
 
 ## External blockers / evidence required
 
 | Item | Target | Status | Evidence |
 |---|---:|---|---|
+| Docker build + `docker compose up` smoke in target environment | web/worker/db healthy, migrations + seed run | Pending | command logs + `/healthz`, `/readyz` output |
 | Stripe live/test-mode checkout + webhook replay | real account, all subscribed events | Pending | dashboard + webhook logs |
 | SMTP delivery | trial/welcome/dunning/reset inbox delivery | Pending | inbox/screenshots/log IDs |
 | Stripe Tax / Customer Portal / Dunning | configured in Stripe | Pending | Stripe config screenshot/export |

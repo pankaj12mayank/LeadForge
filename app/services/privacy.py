@@ -32,6 +32,8 @@ _BEARER_RE = re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._\-]{8,}")
 _SKIP_FIELDS = {
     "password_hash", "key_hash", "secret", "secret_ciphertext", "token_hash",
     "webhook_secret", "api_secret",
+    # Never expose lead origin/source plumbing in DSAR bundles.
+    "source", "raw",
 }
 
 

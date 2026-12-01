@@ -137,7 +137,7 @@
                   Inspect
                 </a>
                 {% if status_val == 'failed' or status_val == 'queued' %}
-                <form method="post" action="/admin/jobs/{{ j.id }}/retry" style="margin:0;">
+                <form method="post" action="/admin/jobs/{{ j.id }}/retry" style="margin:0;" data-lf-confirm="Retry this job? It will be queued again." data-lf-confirm-title="Retry job">
                   <button type="submit" class="lf-btn lf-ghost" style="padding:7px 12px;border:1px solid var(--line);border-radius:9px;background:var(--surf2);color:var(--fg);font-weight:700;font-size:12px;min-height:36px;">
                     Retry
                   </button>
@@ -145,7 +145,7 @@
                 {% endif %}
 
                 {% if status_val == 'running' or status_val == 'queued' %}
-                <form method="post" action="/admin/jobs/{{ j.id }}/cancel" style="margin:0;">
+                <form method="post" action="/admin/jobs/{{ j.id }}/cancel" style="margin:0;" data-lf-confirm="Cancel this job? It will be marked as failed." data-lf-confirm-title="Cancel job" data-lf-confirm-danger="1">
                   <button type="submit" class="lf-btn lf-btn-ghost-danger" style="padding:7px 12px;border-radius:9px;font-weight:700;font-size:12px;min-height:36px;">
                     Cancel
                   </button>

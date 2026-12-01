@@ -61,6 +61,10 @@ def test_favicon_and_base_links_exist():
     assert 'rel="icon"' in base
     assert "favicon.svg" in base
     assert 'rel="apple-touch-icon"' in base
+    assert "js/htmx.min.js" in base
+    assert "unpkg.com" not in base
+    assert (static / "js" / "htmx.min.js").is_file()
+    assert (static / "js" / "LICENSE-htmx.txt").is_file()
 
 
 def test_shared_pagination_macro_renders_range_and_per_page():
@@ -92,7 +96,7 @@ def test_blog_editor_includes_preview_and_seo_controls():
 def test_admin_workspaces_are_visually_distinct():
     layout = (TEMPLATES / "layouts" / "admin.html").read_text(encoding="utf-8")
     assert "lf-nav-label" in layout
-    assert "Lead Sources" in layout
+    assert "Data Connections" in layout
     assert "AI Engine" in layout
     assert "Gateway Setup" in layout
 

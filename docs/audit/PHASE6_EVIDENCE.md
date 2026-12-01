@@ -4,9 +4,12 @@
 
 Detailed pre-code plan: `docs/audit/PHASE6_IMPLEMENTATION.md`.
 
+> Re-audit note: the source/origin hiding and launch-hardening follow-up is documented in
+> `docs/audit/REAUDIT_ADDENDUM.md`. Where this file conflicts with the addendum, the addendum is current.
+
 | Area | Implementation | Evidence |
 |---|---|---|
-| Provenance export columns | `lead_export_rows(..., db, signal_addon)` adds `source_key/source_type/source_url/query_hash/captured_at` and plan-gated signal fields from stored rows | `app/services/search_utils.py`, `app/services/signals.py`, `app/services/exporter.py`, `tests/test_phase6_growth.py` |
+| Capture/verification export columns | `lead_export_rows(..., db, signal_addon)` adds `captured_at` and plan-gated verification signal fields. Origin keys (`source_key/source_type/source_url/query_hash`) are denied even if supplied upstream. | `app/services/search_utils.py`, `app/services/signals.py`, `app/services/exporter.py`, `tests/test_phase6_growth.py` |
 | Suppression-safe export | CSV/XLSX export still applies tenant suppression before download; signal columns included in dynamic headers | `app/routers/leads.py`, `test_export_endpoint_applies_signal_addon` |
 | Public proof page | `/proof` shows aggregate counters only, computed from DB rows; no customer names/testimonials | `app/routers/landing.py`, `app/templates/proof.html`, `test_public_proof_and_compare_pages_are_aggregate_only` |
 | Comparison with proof | `/compare` renders CMS comparison rows plus live aggregate proof counters and explicit capability-comparison label | `app/templates/compare.html` |
@@ -18,8 +21,8 @@ Detailed pre-code plan: `docs/audit/PHASE6_IMPLEMENTATION.md`.
 
 | Check | Result |
 |---|---|
-| `python -m pytest tests/test_phase6_growth.py -q` | **9 passed, 1 warning** |
-| `python -m pytest -q` | **136 passed, 1 warning** |
+| `python -m pytest tests/test_phase6_growth.py -q` | **9 passed, 1 warning** (historical); re-audit: see addendum |
+| `python -m pytest -q` | **136 passed, 1 warning** (historical); re-audit: **139 passed, 1 warning** |
 | Coverage (app total) | **72%** (`signals.py` 93%, `byo.py` 80%, `search_utils.py` 90%) |
 | `python -m ruff check app tests scripts` | All checks passed |
 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/audit.ps1` | **AUDIT PASSED** |
