@@ -1,0 +1,197 @@
+{% extends "layouts/app.html" %}
+{% block title %}Integrations — LeadForge{% endblock %}
+
+{% block content %}
+<div class="lf-view" style="display:flex;flex-direction:column;gap:20px;width:100%;max-width:100%;box-sizing:border-box;">
+  <div class="lf-card lf-card-static" style="padding:22px 24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:14px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;">
+      <div>
+        <h2 style="margin:0;font-size:22px;color:var(--fg);">REST API &amp; Webhooks</h2>
+        <p style="margin:6px 0 0;font-size:13px;color:var(--mut);line-height:1.6;">
+          Owner-only workspace access. Create scoped API keys, then call
+          <span class="mono" style="font-size:12px;color:var(--fg);">POST /api/v1/searches</span>
+          and <span class="mono" style="font-size:12px;color:var(--fg);">GET /api/v1/leads</span>
+          with the <span class="mono" style="font-size:12px;color:var(--fg);">X-API-Key</span> header.
+        </p>
+      </div>
+      {% if not feature_allowed or not billing_active %}
+      <span class="lf-badge" kind="warn" style="font-size:12px;padding:6px 12px;">Access limited</span>
+      {% endif %}
+    </div>
+    <div style="font-size:12px;color:var(--mut);line-height:1.6;">
+      API keys are workspace-scoped. The backend derives the organization from the key, so one key can never reach another workspace.
+      Searches consume credits, respect the job rate limit, and require an active billing state.
+    </div>
+  </div>
+
+  <div class="lf-card lf-card-static" style="padding:22px 24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:16px;">
+    <div>
+      <h3 style="margin:0;font-size:18px;color:var(--fg);">Create API key</h3>
+      <p style="margin:6px 0 0;font-size:13px;color:var(--mut);line-height:1.6;">Give the key a short name. The full secret is shown only once.</p>
+    </div>
+    {% if feature_allowed and billing_active %}
+    <form id="lf-create-api-key-form" onsubmit="return lfCreateApiKey(event)" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;align-items:end;">
+      <label style="font-size:13px;font-weight:700;color:var(--fg);">
+        Key name
+        <input id="lf-api-key-name" name="name" class="lf-in" placeholder="e.g. Production pipeline" style="width:100%;box-sizing:border-box;margin-top:6px;" autocomplete="off">
+      </label>
+      <button type="submit" class="lf-btn lf-primary-btn" style="min-height:44px;">Create API key</button>
+    </form>
+    <div id="lf-created-api-key" style="display:none;padding:14px;border:1px dashed var(--line);border-radius:12px;background:var(--surf2);">
+      <div style="font-size:13px;font-weight:700;color:var(--fg);margin-bottom:8px;">Copy this key now. It will not be shown again.</div>
+      <input id="lf-created-api-key-value" class="lf-in mono" readonly style="width:100%;box-sizing:border-box;margin-bottom:10px;" />
+      <button type="button" class="lf-btn lf-secondary" onclick="lfCopyText('lf-created-api-key-value')">Copy key</button>
+    </div>
+    {% else %}
+    <div style="padding:14px;border-radius:12px;background:var(--surf2);border:1px solid var(--line);font-size:13px;color:var(--mut);">
+      API access is not available on this workspace right now. Upgrade to a plan that includes REST API access to create keys.
+      <a href="/billing/portal" class="lf-link" style="color:var(--acc);font-weight:700;">Go to billing &rarr;</a>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="lf-card lf-card-static" style="padding:22px 24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:14px;">
+    <div>
+      <h3 style="margin:0;font-size:18px;color:var(--fg);">Workspace API keys</h3>
+      <p style="margin:6px 0 0;font-size:13px;color:var(--mut);line-height:1.6;">Revoke keys immediately when a developer leaves or a credential is compromised.</p>
+    </div>
+    <div id="lf-api-keys-list" style="display:flex;flex-direction:column;gap:12px;">
+      {% for key in api_keys %}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surf2);">
+        <div style="min-width:0;">
+          <div style="font-weight:700;color:var(--fg);">{{ key.name }}</div>
+          <div class="mono" style="font-size:12px;color:var(--mut);margin-top:2px;">{{ key.prefix }}…</div>
+          <div style="font-size:12px;color:var(--mut);margin-top:4px;">{{ key.status }}</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+          <button type="button" class="lf-btn lf-secondary" onclick="lfRotateApiKey({{ key.id }})" style="min-height:38px;">Rotate</button>
+          <button type="button" class="lf-btn lf-ghost-danger" onclick="lfRevokeApiKey({{ key.id }})" style="min-height:38px;">Revoke</button>
+        </div>
+      </div>
+      {% else %}
+      <div style="padding:18px;border:1px dashed var(--line);border-radius:14px;background:var(--surf2);font-size:13px;color:var(--mut);text-align:center;">
+        No API keys yet. Create your first workspace key above.
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="lf-card lf-card-static" style="padding:22px 24px;border:1px solid var(--line);border-radius:20px;background:var(--surf);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:12px;">
+    <h3 style="margin:0;font-size:18px;color:var(--fg);">Quick start</h3>
+    <div style="font-size:13px;color:var(--mut);line-height:1.7;">
+      <div><strong style="color:var(--fg);">Base URL:</strong> <span class="mono">{{ settings.BASE_URL }}</span></div>
+      <div><strong style="color:var(--fg);">Auth:</strong> <span class="mono">X-API-Key: your-full-key</span></div>
+      <div><strong style="color:var(--fg);">Credits:</strong> one credit per delivered lead; unpaid or non-active workspaces are rejected.</div>
+      <div><strong style="color:var(--fg);">Rate limit:</strong> shared per organization job limit; burst responses return <span class="mono">429</span> with <span class="mono">Retry-After</span>.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+  window.lfIntegrationsCsrfToken = {{ csrf_token | tojson }};
+
+  function lfCopyText(id) {
+    var input = document.getElementById(id);
+    if (!input) return;
+    var value = input.value || '';
+    if (!value) { lfShowToast('warn', 'Nothing to copy', 'Create the key first.'); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(value).then(function() { lfShowToast('ok', 'Copied', 'API key copied to clipboard.'); });
+    } else {
+      lfShowToast('warn', 'Copy unavailable', 'Select the key value manually.');
+    }
+  }
+
+  async function lfCreateApiKey(event) {
+    event.preventDefault();
+    var form = event.target;
+    var button = form.querySelector('button[type="submit"]');
+    var name = (form.elements.name.value || '').trim() || 'API key';
+    button.disabled = true;
+    try {
+      var fd = new FormData();
+      fd.append('name', name);
+      var response = await fetch('/team/api-keys', {
+        method: 'POST',
+        credentials: 'same-origin',
+        body: fd,
+        headers: {
+          'X-Requested-With': 'fetch',
+          'X-CSRF-Token': window.lfIntegrationsCsrfToken || '',
+        },
+      });
+      var data = await response.json().catch(function() { return {}; });
+      if (!response.ok) {
+        lfShowToast('bad', 'API key not created', data.detail || 'Please try again.');
+        return false;
+      }
+      document.getElementById('lf-created-api-key-value').value = data.key;
+      document.getElementById('lf-created-api-key').style.display = 'block';
+      lfShowToast('ok', 'API key created', 'Copy it now. The full key is shown only once.');
+      await lfRefreshApiKeys();
+      return false;
+    } catch (err) {
+      lfShowToast('bad', 'API key not created', 'Could not create the key. Please try again.');
+      return false;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function lfRefreshApiKeys() {
+    var response = await fetch('/team/api-keys', {
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'fetch', 'X-CSRF-Token': window.lfIntegrationsCsrfToken || '' },
+    });
+    if (!response.ok) return;
+    var data = await response.json();
+    var container = document.getElementById('lf-api-keys-list');
+    if (!container) return;
+    if (!data.api_keys || !data.api_keys.length) {
+      container.innerHTML = '<div style="padding:18px;border:1px dashed var(--line);border-radius:14px;background:var(--surf2);font-size:13px;color:var(--mut);text-align:center;">No API keys yet. Create your first workspace key above.</div>';
+      return;
+    }
+    container.innerHTML = data.api_keys.map(function(key) {
+      return '<div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surf2);">' +
+        '<div style="min-width:0;"><div style="font-weight:700;color:var(--fg);">' + key.name + '</div><div class="mono" style="font-size:12px;color:var(--mut);margin-top:2px;">' + key.prefix + '…</div><div style="font-size:12px;color:var(--mut);margin-top:4px;">' + key.status + '</div></div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">' +
+        '<button type="button" class="lf-btn lf-secondary" data-key-action="rotate" data-key-id="' + key.id + '" style="min-height:38px;">Rotate</button>' +
+        '<button type="button" class="lf-btn lf-ghost-danger" data-key-action="revoke" data-key-id="' + key.id + '" style="min-height:38px;">Revoke</button>' +
+        '</div></div>';
+    }).join('');
+  }
+
+  document.addEventListener('click', function(event) {
+    var button = event.target.closest && event.target.closest('[data-key-action]');
+    if (!button) return;
+    event.preventDefault();
+    var action = button.getAttribute('data-key-action');
+    var id = parseInt(button.getAttribute('data-key-id') || '', 10);
+    if (!id) return;
+    if (action === 'rotate') { lfRotateApiKey(id); return; }
+    if (action === 'revoke') { lfRevokeApiKey(id); return; }
+  });
+
+  async function lfRotateApiKey(id) {
+    var confirmed = await window.lfConfirm('Rotate API key', 'Rotate this API key? The old key will stop working immediately and a new key will be issued.', { danger: true });
+    if (!confirmed) return;
+    var response = await fetch('/team/api-keys/' + id + '/rotate', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch', 'X-CSRF-Token': window.lfIntegrationsCsrfToken || '' } });
+    var data = await response.json().catch(function() { return {}; });
+    if (!response.ok) { lfShowToast('bad', 'API key not rotated', data.detail || 'Please try again.'); return; }
+    document.getElementById('lf-created-api-key-value').value = data.key;
+    document.getElementById('lf-created-api-key').style.display = 'block';
+    lfShowToast('ok', 'API key rotated', 'Copy the new key now. The previous key was revoked.');
+    await lfRefreshApiKeys();
+  }
+
+  async function lfRevokeApiKey(id) {
+    var confirmed = await window.lfConfirm('Revoke API key', 'Revoke this API key? Existing integrations using it will stop working immediately.', { danger: true });
+    if (!confirmed) return;
+    var response = await fetch('/team/api-keys/' + id + '/revoke', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch', 'X-CSRF-Token': window.lfIntegrationsCsrfToken || '' } });
+    var data = await response.json().catch(function() { return {}; });
+    if (!response.ok) { lfShowToast('bad', 'API key not revoked', data.detail || 'Please try again.'); return; }
+    lfShowToast('ok', 'API key revoked', 'The key was revoked successfully.');
+    await lfRefreshApiKeys();
+  }
+</script>
+{% endblock %}

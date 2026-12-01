@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.auth.api_key import hash_api_key
-from app.auth.deps import current_org_id, require_tenant_owner
+from app.auth.deps import current_membership, current_org_id, require_tenant_owner, require_user
 from app.config import settings
 from app.db import get_db
 from app.main import app
@@ -274,6 +274,65 @@ def test_self_serve_api_key_lifecycle(client, db):
     revoked = client.post(f"/team/api-keys/{rotated.json()['id']}/revoke")
     assert revoked.status_code == 200
     assert client.get("/api/v1/leads", headers={"X-API-Key": new_key}).status_code == 401
+
+
+def test_integrations_page_renders_owner_api_key_flow(client, db):
+    seed = _seed(db, api_access=True, credits=80)
+    app.dependency_overrides[require_tenant_owner] = lambda: seed.owner
+    app.dependency_overrides[current_org_id] = lambda: seed.org.id
+    app.dependency_overrides[current_membership] = lambda: db.query(Membership).filter(
+        Membership.user_id == seed.owner.id,
+        Membership.org_id == seed.org.id,
+    ).one()
+
+    response = client.get("/integrations")
+    assert response.status_code == 200, response.text
+    assert "Create API key" in response.text
+    assert "Workspace API keys" in response.text
+    assert "X-API-Key" in response.text
+    assert 'id="lf-create-api-key-form"' in response.text
+
+
+def test_integrations_page_hides_key_flow_without_api_access(client, db):
+    seed = _seed(db, api_access=False, credits=80)
+    app.dependency_overrides[require_tenant_owner] = lambda: seed.owner
+    app.dependency_overrides[current_org_id] = lambda: seed.org.id
+    app.dependency_overrides[current_membership] = lambda: db.query(Membership).filter(
+        Membership.user_id == seed.owner.id,
+        Membership.org_id == seed.org.id,
+    ).one()
+
+    response = client.get("/integrations")
+    assert response.status_code == 200, response.text
+    assert "Upgrade to a plan that includes REST API access" in response.text
+    assert 'id="lf-create-api-key-form"' not in response.text
+
+
+def test_integrations_page_denies_team_member(client, db):
+    seed = _seed(db, api_access=True, credits=80)
+    tag = seed.tag
+    member = User(
+        email=f"p3-member-{tag}@x.test",
+        password_hash="x",
+        name="Member",
+        role=Role.team_member,
+        is_active=True,
+    )
+    db.add(member)
+    db.flush()
+    membership = Membership(user_id=member.id, org_id=seed.org.id, role=OrgRole.member)
+    db.add(membership)
+    db.commit()
+
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[require_user] = lambda: member
+    app.dependency_overrides[current_membership] = lambda: membership
+    app.dependency_overrides[current_org_id] = lambda: seed.org.id
+    app.dependency_overrides.pop(require_tenant_owner, None)
+
+    response = client.get("/integrations", follow_redirects=False)
+    assert response.status_code == 303
+    assert (response.headers.get("location") or "").startswith("/")
 
 
 def test_webhook_endpoint_rejects_unsafe_url(client, db):

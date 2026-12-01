@@ -4,18 +4,33 @@ from __future__ import annotations
 import secrets
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Form
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, Form, Request
+from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy.orm import Session
 
 from app.auth.api_key import hash_api_key
-from app.auth.deps import current_org_id, require_tenant_owner
+from app.auth.deps import (
+    can_manage_billing,
+    current_membership,
+    current_org_id,
+    require_tenant_owner,
+)
+from app.auth.security import create_csrf_token
+from app.config import settings
 from app.db import get_db
-from app.models import ApiKey, AuditLog, WebhookEndpoint
+from app.models import ApiKey, AuditLog, Membership, WebhookEndpoint
 from app.schemas.api import ApiKeyCreatedResponse, WebhookEndpointCreatedResponse
 from app.services import billing_state, webhooks
 
 router = APIRouter()
+
+
+def _render(request: Request, template: str, status_code: int = 200, user=None, **ctx) -> HTMLResponse:
+    from app.main import templates
+
+    ctx.setdefault("request", request)
+    ctx.setdefault("user", user)
+    return HTMLResponse(templates.get_template(template).render(**ctx), status_code=status_code)
 
 
 def _feature_allowed(db: Session, org_id: int) -> bool:
@@ -46,6 +61,77 @@ def _new_key(db: Session, org_id: int, actor_id: int, name: str) -> tuple[ApiKey
     db.add(row)
     db.flush()
     return row, raw
+
+
+def _api_key_rows(db: Session, org_id: int) -> list[dict]:
+    rows = (
+        db.query(ApiKey)
+        .filter(ApiKey.org_id == org_id)
+        .order_by(ApiKey.created_at.desc(), ApiKey.id.desc())
+        .all()
+    )
+    return [
+        {
+            "id": row.id,
+            "name": row.name,
+            "prefix": row.prefix,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+            "last_used_at": row.last_used_at.isoformat() if row.last_used_at else None,
+            "rotated_at": row.rotated_at.isoformat() if row.rotated_at else None,
+            "revoked_at": row.revoked_at.isoformat() if row.revoked_at else None,
+            "status": "revoked" if row.revoked_at else "active",
+        }
+        for row in rows
+    ]
+
+
+def _webhook_rows(db: Session, org_id: int) -> list[dict]:
+    rows = (
+        db.query(WebhookEndpoint)
+        .filter(WebhookEndpoint.org_id == org_id)
+        .order_by(WebhookEndpoint.created_at.desc(), WebhookEndpoint.id.desc())
+        .all()
+    )
+    return [
+        {
+            "id": row.id,
+            "name": row.name,
+            "url": row.url,
+            "events": list(row.events or []),
+            "enabled": bool(row.enabled),
+        }
+        for row in rows
+    ]
+
+
+@router.get("/integrations")
+def integrations_page(
+    request: Request,
+    user=Depends(require_tenant_owner),
+    membership: Membership = Depends(current_membership),
+    org_id: int = Depends(current_org_id),
+    db: Session = Depends(get_db),
+):
+    entitlements = billing_state.entitlements(org_id, db)
+    plan = entitlements.get("plan")
+    feature_allowed = bool(entitlements.get("active") and entitlements.get("features", {}).get("api_access"))
+    return _render(
+        request,
+        "integrations.html",
+        status_code=200,
+        user=user,
+        membership=membership,
+        org_id=org_id,
+        can_manage=can_manage_billing(user, membership),
+        feature_allowed=feature_allowed,
+        billing_active=bool(entitlements.get("active")),
+        plan=plan,
+        credits=entitlements.get("credits"),
+        api_keys=_api_key_rows(db, org_id),
+        webhooks=_webhook_rows(db, org_id),
+        settings=settings,
+        csrf_token=create_csrf_token(request.cookies.get("session") or ""),
+    )
 
 
 @router.get("/team/api-keys")
