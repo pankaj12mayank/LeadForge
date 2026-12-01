@@ -12,6 +12,8 @@ import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
+from sqlalchemy import text
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -116,7 +118,6 @@ def check_db() -> list[dict]:
     try:
         from app.db import SessionLocal
         from app.models import CreditPackage, Plan
-        from app.services import observability
     except Exception as exc:  # noqa: BLE001
         return [{"id": "DB_IMPORT", "status": "BLOCK", "detail": str(exc), "action": "Fix app import/DB config."}]
 
@@ -126,18 +127,29 @@ def check_db() -> list[dict]:
         return [{"id": "DB_CONNECT", "status": "BLOCK", "detail": str(exc), "action": "Verify DATABASE_URL and Postgres reachability."}]
 
     try:
-        db.execute(__import__("sqlalchemy").text("SELECT 1"))
+        db.execute(text("SELECT 1"))
         checks.append({"id": "DB_CONNECT", "status": "PASS", "detail": "ok", "action": "None."})
         try:
-            obs = observability.readiness(db)
+            from app.config import settings
+
+            row = db.execute(text("SELECT version_num FROM alembic_version")).first()
+            revision = row[0] if row else None
+            migration_ok = (
+                not settings.READYZ_REQUIRE_MIGRATIONS
+                or revision == settings.ALEMBIC_HEAD
+            )
             checks.append({
                 "id": "READYZ",
-                "status": _status(bool(obs.get("ok"))),
-                "detail": json.dumps({k: obs.get(k) for k in ["ok", "migrations_ok", "stale_jobs", "current_revision"]}, default=str),
-                "action": "Run alembic upgrade head; ensure no stale jobs.",
+                "status": _status(migration_ok),
+                "detail": json.dumps({
+                    "revision": revision,
+                    "expected_revision": settings.ALEMBIC_HEAD,
+                    "migration_ok": migration_ok,
+                }, default=str),
+                "action": "Run `alembic upgrade head` so the DB matches ALEMBIC_HEAD.",
             })
         except Exception as exc:  # noqa: BLE001
-            checks.append({"id": "READYZ", "status": "BLOCK", "detail": str(exc), "action": "Inspect readiness dependencies/migrations."})
+            checks.append({"id": "READYZ", "status": "BLOCK", "detail": str(exc), "action": "Inspect alembic_version table/migrations."})
 
         plans = db.query(Plan).all()
         missing_plan_prices = [p.code for p in plans if p.price_usd_monthly and (not p.stripe_price_monthly_id or not p.stripe_product_id)]
@@ -148,7 +160,7 @@ def check_db() -> list[dict]:
             "action": "Set stripe_product_id/stripe_price_monthly_id/stripe_price_annual_id on paid plan rows.",
         })
         packs = db.query(CreditPackage).all()
-        missing_pack = [p.sku for p in packs if not p.stripe_price_id]
+        missing_pack = [p.code for p in packs if not p.stripe_price_id]
         checks.append({
             "id": "CREDIT_PACKAGE_STRIPE_IDS",
             "status": _status(not missing_pack, warn=True),

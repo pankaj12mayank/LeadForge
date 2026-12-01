@@ -46,3 +46,33 @@ are not claimed here. An operator must run them in the target environment with r
 - Production is config-first: set `.env`, run `docker compose up -d --build`, then
   `docker compose exec web python scripts/launch_readiness.py`. No post-launch source edits are
   part of the contract.
+
+## Post-audit hotfix (2026-12-01) — dev DB outage and readiness checker correctness
+
+**Symptom:** After a local uvicorn restart, `GET /` logged repeated
+`psycopg2.OperationalError: connection to server at "127.0.0.1", port 54320 failed: Connection refused`,
+followed by a `303` redirect with a server-error toast and a second traceback on the redirected request.
+
+**Root cause:** the local `.env` uses dev mode and points `DATABASE_URL` at the embedded dev Postgres
+on port `54320` (`scripts/dev_db.py`); that server was stopped. The middleware frames in the traceback
+(`csrf_guard`, `security_headers`, `request_context`) were pass-through only. Running containers on
+the host belonged to an unrelated project and did not provide LeadForge's DB.
+
+**Resolution:** started the embedded dev DB with `python scripts/dev_db.py`; no `.env` change and no
+data loss. Verified `GET /` → `200` on `127.0.0.1:8001` and `GET /healthz` → `200`. Alembic was
+already at head (`k4l5m6n7o8p9`), so no migration was applied.
+
+While validating with the DB online, `scripts/launch_readiness.py` produced two false BLOCKs:
+`READYZ` called a non-existent `observability.readiness()` (the real gate is `/readyz` in `app/main.py`)
+and `DB_CHECKS` read a non-existent `CreditPackage.sku` (the model field is `code`). Fixed both:
+`READYZ` now checks `alembic_version` against `settings.ALEMBIC_HEAD` with the same
+`READYZ_REQUIRE_MIGRATIONS` override as `/readyz`, and the credit-package check uses `code`.
+Added `tests/test_launch_readiness.py` (5 tests) covering head/stale revisions, the override, and the
+`code` regression.
+
+**Verification after hotfix:** `python -m pytest -q` → **144 passed, 1 warning**; coverage **72%**;
+`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/audit.ps1` → **AUDIT PASSED**;
+`python scripts/launch_readiness.py --json` now reports `DB_CONNECT=PASS`, `READYZ=PASS`,
+`CREDIT_PACKAGE_STRIPE_IDS=WARN` (real missing Stripe IDs) and only the expected dev-only
+`SECRET_KEY=BLOCK`. Docker image build and live `docker compose up` remain unclaimed; the host
+`docker compose ps -a` cannot interpolate until `POSTGRES_PASSWORD` is set in `.env`.
