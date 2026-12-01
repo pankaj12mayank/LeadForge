@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -381,6 +380,32 @@ def test_credit_pack_checkout_does_not_change_subscription(client, monkeypatch):
     db.refresh(sub)
     assert sub.status == SubStatus.trialing
     assert db.query(Payment).filter(Payment.id == payment.id).one().billing_reason == "credit_pack"
+
+
+def test_billing_portal_shows_only_active_credit_packs_with_currency(client):
+    http, db, org, plan, sub = client
+    db.add(CreditPackage(
+        code="legacy_active", name="Starter Pack", description="Legacy", credits=25,
+        price_usd=0, price_inr=499, currency="INR", is_active=True,
+    ))
+    db.add(CreditPackage(
+        code="pack_50", name="50 credits", description="Global", credits=50,
+        price_usd=15, price_inr=1299, currency="USD", is_active=True,
+    ))
+    db.add(CreditPackage(
+        code="disabled_pack", name="Disabled", description="Hidden", credits=10,
+        price_usd=5, price_inr=499, currency="USD", is_active=False,
+    ))
+    db.commit()
+
+    portal = http.get("/billing/portal")
+
+    assert portal.status_code == 200
+    assert "Starter Pack" not in portal.text
+    assert "499" not in portal.text
+    assert "$15" in portal.text
+    assert "Disabled" not in portal.text
+    assert "Credits stay available until used." in portal.text
 
 
 def test_billing_portal_session_uses_stripe_customer(client, monkeypatch):

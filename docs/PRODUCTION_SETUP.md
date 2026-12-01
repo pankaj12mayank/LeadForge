@@ -90,7 +90,7 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 STRIPE_MODE=live
 ```
 
-Database/admin rows (no code edit): put `stripe_product_id`, `stripe_price_monthly_id`, `stripe_price_annual_id` on each `plans` row and `stripe_price_id` on each `credit_packages` row. USD prices are canonical: `29`, `99`, `249` monthly; annual `290`, `990`, `2490` (or configured discount).
+Database/admin rows (no code edit): put `stripe_product_id`, `stripe_price_monthly_id`, `stripe_price_annual_id` on each `plans` row and `stripe_price_id` on each active `credit_packages` row. USD prices are canonical: `29`, `99`, `249` monthly; annual `290`, `990`, `2490` (or configured discount). Active credit packs are `pack_50` ($15), `pack_200` ($49), and `pack_750` ($149); the old INR `starter_pack`/`growth_pack`/`scale_pack` rows are deactivated by migration `l5m6n7o8p9q0`.
 
 Optional India mirror:
 

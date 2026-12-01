@@ -28,7 +28,7 @@ services:
       - key: READYZ_REQUIRE_MIGRATIONS
         value: "true"
       - key: ALEMBIC_HEAD
-        value: k4l5m6n7o8p9
+        value: l5m6n7o8p9q0
   - type: worker
     name: leadforge-worker
     env: python

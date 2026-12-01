@@ -119,7 +119,7 @@ class Settings(BaseSettings):
     LF_DISABLE_EMBEDDED_WORKER: bool = False
     METRICS_TOKEN: str | None = None
     READYZ_REQUIRE_MIGRATIONS: bool = True
-    ALEMBIC_HEAD: str = "k4l5m6n7o8p9"
+    ALEMBIC_HEAD: str = "l5m6n7o8p9q0"
     STALE_JOB_MINUTES: int = 15
     ALERT_COST_PER_LEAD_USD: float = 0.12
     RESTORE_TEST_DB_URL: str | None = None

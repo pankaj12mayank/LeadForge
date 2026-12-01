@@ -75,7 +75,7 @@ Webhook events subscribe karein: `checkout.session.completed`, `checkout.session
 | `LOG_FORMAT` | `json` in prod |
 | `SENTRY_DSN` | optional but recommended |
 | `READYZ_REQUIRE_MIGRATIONS` | `true` |
-| `ALEMBIC_HEAD` | current head (`k4l5m6n7o8p9` unless migrations change) |
+| `ALEMBIC_HEAD` | current head (`l5m6n7o8p9q0` unless migrations change) |
 
 Check:
 

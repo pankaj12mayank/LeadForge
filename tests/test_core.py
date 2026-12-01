@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from app.models import (
     BlogPost, EmailTemplate, Lead, Membership, OrgRole, Organization, Plan,
-    ProviderConfig, Role, SiteSetting, Subscription, SubStatus, User,
+    ProviderConfig, Role, Subscription, SubStatus, User,
 )
 from app.auth.deps import can_manage_billing, is_system_owner, is_tenant_owner
 from app.services.crypto import decrypt_secret, encrypt_secret, mask_secret
@@ -49,8 +49,6 @@ def test_merge_dedupe_within_batch():
         {"name": "no key dup"},
     ]
     out = merge_incoming(list(leads))
-    emails = {l["email"] for l in out if l.get("email")}
-    linked = {l["linkedin_url"] for l in out if l.get("linkedin_url")}
     assert len(out) == 6  # a, b, two domain+name rows, two synthetic identities
 
 

@@ -7,7 +7,7 @@ import pytest
 
 lr = importlib.import_module("scripts.launch_readiness")
 
-HEAD = "k4l5m6n7o8p9"
+HEAD = "l5m6n7o8p9q0"
 
 
 class _Result:

@@ -71,7 +71,10 @@ def billing_portal(
     ).all()
     packages = (
         db.query(CreditPackage)
-        .filter(CreditPackage.is_active.is_(True))
+        .filter(
+            CreditPackage.is_active.is_(True),
+            CreditPackage.code.in_(["pack_50", "pack_200", "pack_750"]),
+        )
         .order_by(CreditPackage.sort_order.asc(), CreditPackage.id.asc())
         .all()
     )

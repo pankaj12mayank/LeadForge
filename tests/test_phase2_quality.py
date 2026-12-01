@@ -8,10 +8,10 @@ from sqlalchemy.orm import sessionmaker
 from app import worker
 from app.models import (
     CostEvent, Job, JobStatus, Lead, LeadProvenance, LeadVerification,
-    Membership, OrgRole, Organization, Plan, Role, Search, Subscription, SubStatus, User,
+    Membership, OrgRole, Organization, Plan, Search, Subscription, SubStatus, User,
 )
 from app.schemas.lead_plan import LeadPlan
-from app.services import cost, enrich, identity, planner, query_normalize, quota, score, suppression
+from app.services import enrich, identity, planner, query_normalize, quota, score, suppression
 from app.services.domain_cache import DomainCache
 from app.services.http import gather_limited
 from app.services.provider_vault import ProviderSnapshot
