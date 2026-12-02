@@ -17,6 +17,12 @@ This file tracks real-world launch evidence. **Do not mark items complete withou
   - `python -m ruff check app/routers/integrations.py tests/test_phase3_api.py` → `All checks passed!`.
 - Full local gate (`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/audit.ps1`) → `152 passed, 1 warning`, coverage run, Ruff/Bandit/detect-secrets/pip-audit clean, `AUDIT PASSED` (exit 0).
 
+## Automated / local gates (final release window — 02 Dec 2026, after forgot/reset test gap fix)
+
+- Forgot/reset password route-level gap fix (A-to-Z bug hunt, Point 1): added `tests/test_auth_password_reset.py` — `POST /auth/forgot` token creation + redirect, unknown-email anti-enumeration, `POST /auth/reset` valid-token rotation + password verify + single-use, invalid-token rejection.
+- Final full gate after fix: `python -m pytest -q` → `156 passed, 1 warning in 31.46s`; coverage run → `TOTAL 72%`; Ruff/Bandit/detect-secrets/pip-audit clean; `AUDIT PASSED` (exit 0).
+- Live DB state check (02 Dec 2026): users=1 (super admin only), organizations/leads/api_keys/password_reset_tokens=0, plans=4 (catalog) — no demo/seed data in live DB; demo credentials reserved for local dev.
+
 ## Docker / live smoke (01 Dec 2026, local docker compose stack)
 
 - `docker compose --env-file .env up -d --build web worker` → db/web/worker all `Up (healthy)`.
