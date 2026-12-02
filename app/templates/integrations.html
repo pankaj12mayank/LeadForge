@@ -21,6 +21,8 @@
     <div style="font-size:12px;color:var(--mut);line-height:1.6;">
       API keys are workspace-scoped. The backend derives the organization from the key, so one key can never reach another workspace.
       Searches consume credits, respect the job rate limit, and require an active billing state.
+      Up to <strong style="color:var(--fg);">{{ key_limit }} active keys</strong> per workspace
+      (<span class="mono">{{ active_key_count }}/{{ key_limit }}</span> in use) — usage itself is always metered by credits and the hourly job rate limit, never "unlimited".
     </div>
   </div>
 
@@ -30,7 +32,7 @@
       <p style="margin:6px 0 0;font-size:13px;color:var(--mut);line-height:1.6;">Give the key a short name. The full secret is shown only once.</p>
     </div>
     {% if feature_allowed and billing_active %}
-    <form id="lf-create-api-key-form" onsubmit="return lfCreateApiKey(event)" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;align-items:end;">
+    <form id="lf-create-api-key-form" onsubmit="return lfCreateApiKey(event)" data-lf-no-loading="1" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;align-items:end;">
       <label style="font-size:13px;font-weight:700;color:var(--fg);">
         Key name
         <input id="lf-api-key-name" name="name" class="lf-in" placeholder="e.g. Production pipeline" style="width:100%;box-sizing:border-box;margin-top:6px;" autocomplete="off">
@@ -42,6 +44,11 @@
       <input id="lf-created-api-key-value" class="lf-in mono" readonly style="width:100%;box-sizing:border-box;margin-bottom:10px;" />
       <button type="button" class="lf-btn lf-secondary" onclick="lfCopyText('lf-created-api-key-value')">Copy key</button>
     </div>
+    {% if active_key_count >= key_limit %}
+    <div style="padding:12px;border:1px solid var(--warn);border-radius:12px;background:var(--surf2);font-size:13px;color:var(--fg);">
+      All {{ key_limit }} active key slots are in use. <strong>Revoke</strong> or <strong>Remove</strong> an old key below before creating another.
+    </div>
+    {% endif %}
     {% else %}
     <div style="padding:14px;border-radius:12px;background:var(--surf2);border:1px solid var(--line);font-size:13px;color:var(--mut);">
       API access is not available on this workspace right now. Upgrade to a plan that includes REST API access to create keys.
@@ -61,11 +68,15 @@
         <div style="min-width:0;">
           <div style="font-weight:700;color:var(--fg);">{{ key.name }}</div>
           <div class="mono" style="font-size:12px;color:var(--mut);margin-top:2px;">{{ key.prefix }}…</div>
-          <div style="font-size:12px;color:var(--mut);margin-top:4px;">{{ key.status }}</div>
+          <div style="font-size:12px;color:var(--mut);margin-top:4px;">
+            {{ key.status }}
+            {% if key.last_used_at %} &middot; last used {{ key.last_used_at[:16].replace('T', ' ') }} UTC{% else %} &middot; never used{% endif %}
+          </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
           <button type="button" class="lf-btn lf-secondary" onclick="lfRotateApiKey({{ key.id }})" style="min-height:38px;">Rotate</button>
           <button type="button" class="lf-btn lf-ghost-danger" onclick="lfRevokeApiKey({{ key.id }})" style="min-height:38px;">Revoke</button>
+          <button type="button" class="lf-btn lf-ghost-danger" onclick="lfDeleteApiKey({{ key.id }})" style="min-height:38px;">Remove</button>
         </div>
       </div>
       {% else %}
@@ -80,6 +91,9 @@
     <h3 style="margin:0;font-size:18px;color:var(--fg);">Quick start</h3>
     <div style="font-size:13px;color:var(--mut);line-height:1.7;">
       <div><strong style="color:var(--fg);">Base URL:</strong> <span class="mono">{{ settings.BASE_URL }}</span></div>
+      {% if not settings.BASE_URL.startswith('https://') %}
+      <div style="color:var(--warn);font-weight:600;">Local value of <span class="mono">BASE_URL</span>. Set it to your public HTTPS domain in the environment before going live — API clients copy this exact value.</div>
+      {% endif %}
       <div><strong style="color:var(--fg);">Auth:</strong> <span class="mono">X-API-Key: your-full-key</span></div>
       <div><strong style="color:var(--fg);">Credits:</strong> one credit per delivered lead; unpaid or non-active workspaces are rejected.</div>
       <div><strong style="color:var(--fg);">Rate limit:</strong> shared per organization job limit; burst responses return <span class="mono">429</span> with <span class="mono">Retry-After</span>.</div>
@@ -108,6 +122,7 @@
     var button = form.querySelector('button[type="submit"]');
     var name = (form.elements.name.value || '').trim() || 'API key';
     button.disabled = true;
+    window.lfShowLoading('Creating API key…');
     try {
       var fd = new FormData();
       fd.append('name', name);
@@ -135,6 +150,7 @@
       return false;
     } finally {
       button.disabled = false;
+      window.lfHideLoading();
     }
   }
 
@@ -152,11 +168,13 @@
       return;
     }
     container.innerHTML = data.api_keys.map(function(key) {
+      var used = key.last_used_at ? ('last used ' + String(key.last_used_at).slice(0, 16).replace('T', ' ') + ' UTC') : 'never used';
       return '<div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surf2);">' +
-        '<div style="min-width:0;"><div style="font-weight:700;color:var(--fg);">' + key.name + '</div><div class="mono" style="font-size:12px;color:var(--mut);margin-top:2px;">' + key.prefix + '…</div><div style="font-size:12px;color:var(--mut);margin-top:4px;">' + key.status + '</div></div>' +
+        '<div style="min-width:0;"><div style="font-weight:700;color:var(--fg);">' + key.name + '</div><div class="mono" style="font-size:12px;color:var(--mut);margin-top:2px;">' + key.prefix + '…</div><div style="font-size:12px;color:var(--mut);margin-top:4px;">' + key.status + ' &middot; ' + used + '</div></div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">' +
         '<button type="button" class="lf-btn lf-secondary" data-key-action="rotate" data-key-id="' + key.id + '" style="min-height:38px;">Rotate</button>' +
         '<button type="button" class="lf-btn lf-ghost-danger" data-key-action="revoke" data-key-id="' + key.id + '" style="min-height:38px;">Revoke</button>' +
+        '<button type="button" class="lf-btn lf-ghost-danger" data-key-action="delete" data-key-id="' + key.id + '" style="min-height:38px;">Remove</button>' +
         '</div></div>';
     }).join('');
   }
@@ -170,6 +188,7 @@
     if (!id) return;
     if (action === 'rotate') { lfRotateApiKey(id); return; }
     if (action === 'revoke') { lfRevokeApiKey(id); return; }
+    if (action === 'delete') { lfDeleteApiKey(id); return; }
   });
 
   async function lfRotateApiKey(id) {
@@ -191,6 +210,16 @@
     var data = await response.json().catch(function() { return {}; });
     if (!response.ok) { lfShowToast('bad', 'API key not revoked', data.detail || 'Please try again.'); return; }
     lfShowToast('ok', 'API key revoked', 'The key was revoked successfully.');
+    await lfRefreshApiKeys();
+  }
+
+  async function lfDeleteApiKey(id) {
+    var confirmed = await window.lfConfirm('Remove API key', 'Permanently remove this API key? It stops working immediately and the key is deleted from this workspace (revoke keeps the audit history instead).', { danger: true, confirmLabel: 'Remove key' });
+    if (!confirmed) return;
+    var response = await fetch('/team/api-keys/' + id + '/delete', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch', 'X-CSRF-Token': window.lfIntegrationsCsrfToken || '' } });
+    var data = await response.json().catch(function() { return {}; });
+    if (!response.ok) { lfShowToast('bad', 'API key not removed', data.detail || 'Please try again.'); return; }
+    lfShowToast('ok', 'API key removed', 'The key was deleted from this workspace.');
     await lfRefreshApiKeys();
   }
 </script>

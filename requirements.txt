@@ -1,31 +1,36 @@
-# LeadForge (FastAPI + PostgreSQL, no Docker/Redis/Celery)
+# LeadForge (FastAPI + PostgreSQL — built-in background worker)
+
+# Core web & ASGI
 fastapi==0.141.1
 uvicorn==0.34.3
-python-multipart==0.0.31
+python-multipart==0.0.32
+jinja2==3.1.6
+
+# Database & migrations
 sqlalchemy==2.0.52
 alembic==1.20.0
 psycopg2-binary==2.9.13
+
+# Validation, config & HTTP clients
 pydantic==2.13.5
 pydantic-settings==2.15.0
 python-dotenv==1.2.2
 httpx==0.28.1
+requests==2.34.2
 openpyxl==3.1.5
-jinja2==3.1.6
+tenacity==9.2.1
 
-# Auth / sessions / crypto
+# Auth, sessions & encrypted provider vault
 argon2-cffi==25.1.0
 itsdangerous==2.2.0
 passlib==1.7.4
-tenacity==9.2.1
 cryptography==50.0.1
 
-# Billing / integrations
+# Billing & observability
 razorpay==2.0.1
-
-# Observability (DSN-gated; no code change to enable)
 sentry-sdk==3.0.2
 
-# Dev / test
+# Local embedded Postgres & test suite
 pgserver==0.1.4
 pytest==9.1.1
 pytest-asyncio==1.4.0

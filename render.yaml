@@ -1,22 +1,36 @@
+envVarGroups:
+  # Shared secrets must be identical across web and worker. Provider credentials
+  # and webhook secrets are Fernet-encrypted with a key derived from SECRET_KEY,
+  # so the worker cannot decrypt rows written by the web service when the two
+  # processes hold different values.
+  - name: leadforge-shared
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+
 services:
   - type: web
     name: leadforge-web
     env: python
     plan: starter
     buildCommand: "pip install -r requirements.txt"
-    # Schema is owned by Alembic. Never rely on startup DDL in production.
-    preDeployCommand: "alembic upgrade head"
+    # Schema is owned by Alembic. Seed is idempotent and creates the canonical
+    # plan catalog, admin account (from ADMIN_*), and system defaults.
+    preDeployCommand: "alembic upgrade head && python -m scripts.seed"
     startCommand: "uvicorn app.main:app --host 0.0.0.0 --port $PORT"
     healthCheckPath: /readyz
     envVars:
+      - fromGroup: leadforge-shared
       - key: BASE_URL
         value: https://leadforge.onrender.com
       - key: DATABASE_URL
         fromDatabase:
           name: leadforge-db
           property: connectionString
-      - key: SECRET_KEY
-        generateValue: true
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
       - key: APP_ENV
         value: prod
       - key: LOG_FORMAT
@@ -36,14 +50,13 @@ services:
     buildCommand: "pip install -r requirements.txt"
     startCommand: "python -m app.worker"
     envVars:
+      - fromGroup: leadforge-shared
       - key: BASE_URL
         value: https://leadforge.onrender.com
       - key: DATABASE_URL
         fromDatabase:
           name: leadforge-db
           property: connectionString
-      - key: SECRET_KEY
-        sync: false
       - key: APP_ENV
         value: prod
       - key: LOG_FORMAT

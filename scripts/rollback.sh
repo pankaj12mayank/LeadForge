@@ -21,7 +21,18 @@ if [ -n "$BACKUP_FILE" ]; then
     echo "Backup file not found: $BACKUP_FILE" >&2
     exit 2
   fi
-  pg_restore --clean --if-exists --dbname="$DATABASE_URL" "$BACKUP_FILE"
+  # Load the app config so this works from a plain sudo shell too, then hand
+  # libpq a URL it understands (it rejects SQLAlchemy's `+psycopg2` suffix).
+  if [ -f "$APP_DIR/.env" ]; then
+    set -a
+    # shellcheck disable=SC1091
+    source "$APP_DIR/.env"
+    set +a
+  fi
+  : "${DATABASE_URL:?DATABASE_URL is not set (missing $APP_DIR/.env?)}"
+  PG_URL="${DATABASE_URL/postgresql+psycopg2:/postgresql:}"
+  export PGPASSFILE="${PGPASSFILE:-$APP_DIR/.pgpass}"
+  pg_restore --clean --if-exists --dbname="$PG_URL" "$BACKUP_FILE"
 fi
 
 # Roll the schema back explicitly. No `git reset --hard`, no data destruction.

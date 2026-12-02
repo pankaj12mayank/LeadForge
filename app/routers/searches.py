@@ -16,7 +16,7 @@ from app.services import billing_state
 from app.services.quota import get_credits, has_credits
 from app.services.rate_limit import check_rate_limit
 from app.services.search_utils import (
-    active_source_summary, compose_search_query, job_status_context, search_lead_counts,
+    compose_search_query, job_status_context, search_lead_counts,
 )
 
 router = APIRouter()
@@ -135,7 +135,6 @@ def searches_list(
         latest_jobs=latest_jobs,
         creators=creators,
         lead_counts=lead_counts,
-        source_summary=active_source_summary(db),
         stats=stats,
         q=clean_q,
         status_filter=clean_status,
@@ -342,7 +341,7 @@ def job_page(
         "job.html",
         active_page="jobs",
         page_title=f"Job #{job.id}",
-        page_sub="Live pipeline status, source metrics, and delivered contacts",
+        page_sub="Live pipeline status and delivered contacts",
         job=job,
         credits=credits,
         sub=sub,

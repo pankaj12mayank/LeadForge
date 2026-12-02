@@ -36,6 +36,7 @@ class OverpassDirectorySource(Source):
         self.base_url = base_url.rstrip("/")
 
     async def search(self, filters: dict, limit: int, client=None) -> list[RawLead]:
+        self.last_error = None
         term = _safe_term(_terms(filters))
         if not term:
             return []
@@ -52,6 +53,7 @@ class OverpassDirectorySource(Source):
             resp.raise_for_status()
             rows = (resp.json() or {}).get("elements", [])
         except Exception as exc:  # noqa: BLE001
+            self._record_error(exc)
             log.warning("overpass directory search failed: %s", exc)
             return []
 
@@ -89,6 +91,7 @@ class GLEIFDirectorySource(Source):
         self.base_url = base_url.rstrip("/")
 
     async def search(self, filters: dict, limit: int, client=None) -> list[RawLead]:
+        self.last_error = None
         term = _safe_term(_terms(filters))
         if not term:
             return []
@@ -105,6 +108,7 @@ class GLEIFDirectorySource(Source):
             resp.raise_for_status()
             rows = (resp.json() or {}).get("data", [])
         except Exception as exc:  # noqa: BLE001
+            self._record_error(exc)
             log.warning("GLEIF directory search failed: %s", exc)
             return []
 

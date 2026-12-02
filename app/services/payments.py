@@ -111,8 +111,7 @@ def require_billing_config(
     config = billing_config(db, provider_key=provider_key)
     if not config.configured:
         raise PaymentNotConfigured(
-            "Online payments are not configured yet. Ask the system owner to set up a gateway "
-            "in Admin → Gateway Setup."
+            "Online checkout is currently unavailable. Please try again later."
         )
     return config
 

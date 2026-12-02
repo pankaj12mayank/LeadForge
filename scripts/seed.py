@@ -171,8 +171,14 @@ def seed_admin(db: Session) -> None:
         print(f"Seeded system owner {email}")
     else:
         user.role = Role.system_owner
+        user.is_active = True
+        user.name = settings.ADMIN_NAME or user.name
+        # Keep local/dev demo credentials deterministic. In prod an existing
+        # operator password must never be reset by a seed run.
+        if not settings.is_prod:
+            user.password_hash = hash_password(password)
         db.commit()
-        print("System owner already exists")
+        print("System owner already exists (dev password synced)" if not settings.is_prod else "System owner already exists")
 
 
 def _seed_user(db: Session, email: str, password: str, name: str, role: Role) -> User:

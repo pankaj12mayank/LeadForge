@@ -42,10 +42,23 @@ def _csrf_allowed(request: Request) -> bool:
     """Same-origin check plus optional signed double-submit token verification."""
     session = request.cookies.get("session", "")
     token = request.headers.get("x-csrf-token")
-    if token and not verify_csrf_token(token, session):
-        return False
-
     origin = request.headers.get("origin")
+
+    if token:
+        # A signed token bound to this session is proof enough on its own —
+        # a cross-site attacker cannot read it (SECRET_KEY-signed, page is
+        # same-origin only). Only reject it for a mismatched session, and still
+        # enforce same-origin when the browser does send an Origin header.
+        if not verify_csrf_token(token, session):
+            return False
+        if origin:
+            parsed = urlparse(origin)
+            return parsed.netloc == request.url.netloc and parsed.scheme == request.url.scheme
+        # No Origin (some browsers/privacy modes strip Referer too): the valid
+        # token already carries the CSRF proof, so allow instead of 403-ing
+        # legitimate same-origin fetch() calls.
+        return True
+
     if origin:
         parsed = urlparse(origin)
         return parsed.netloc == request.url.netloc and parsed.scheme == request.url.scheme

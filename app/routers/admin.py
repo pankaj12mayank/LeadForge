@@ -13,7 +13,7 @@ from app.auth.deps import require_admin
 from app.config import settings
 from app.db import get_db
 from app.models import (
-    AuditLog, BlogPost, CreditLedger, EmailTemplate, Job, JobStatus, Lead,
+    AuditLog, BlogPost, CreditLedger, CreditPackage, EmailTemplate, Job, JobStatus, Lead,
     Membership, Organization, NotificationSetting, Payment, Plan, ProviderConfig,
     Search, Subscription, SubStatus, User, WebhookEvent,
 )
@@ -31,7 +31,6 @@ from app.services.plan_catalog import (
     CANONICAL_PLAN_CODES,
     CONTACT_SALES_PLAN_CODE,
     RECOMMENDED_PLAN_CODE,
-    active_plans,
 )
 from app.services.provider_tests import (
     fetch_models,
@@ -52,6 +51,12 @@ from app.services.search_utils import (
 from app.responses import not_found, redirect_with_toast, safe_referer_target, toast_payload
 
 router = APIRouter()
+
+# Legacy INR top-ups seeded by the first payments migration. They are not part
+# of the published catalog: migration l5m6n7o8p9q0 already deactivates them,
+# the portal only sells active packs, and this filter keeps them out of the
+# admin editor so they never resurface in the UI.
+LEGACY_PACK_CODES = ("starter_pack", "growth_pack", "scale_pack")
 
 
 def _render(request: Request, template: str, status_code: int = 200, user=None, **ctx) -> HTMLResponse:
@@ -859,7 +864,20 @@ def admin_plans(
     user=Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    plans = active_plans(db)
+    # Show every canonical plan (active or hidden) so the super admin can
+    # re-publish a hidden plan; `pro` stays excluded by CANONICAL_PLAN_CODES.
+    plans = (
+        db.query(Plan)
+        .filter(Plan.code.in_(CANONICAL_PLAN_CODES))
+        .order_by(Plan.sort_order.asc(), Plan.id.asc())
+        .all()
+    )
+    credit_packs = (
+        db.query(CreditPackage)
+        .filter(~CreditPackage.code.in_(LEGACY_PACK_CODES))
+        .order_by(CreditPackage.sort_order.asc(), CreditPackage.id.asc())
+        .all()
+    )
     return _render(
         request,
         "admin/plans.html",
@@ -867,6 +885,7 @@ def admin_plans(
         page_title="Plans Editor",
         page_sub="Four published plans only: Starter, Growth, Scale, Enterprise",
         plans=plans,
+        credit_packs=credit_packs,
         recommended_plan_code=RECOMMENDED_PLAN_CODE,
         contact_sales_plan_code=CONTACT_SALES_PLAN_CODE,
         settings=settings,
@@ -891,11 +910,14 @@ def admin_edit_plan(
     saved_searches: str = Form(""),
     opener: str = Form(""),
     api_access: str = Form(""),
+    is_active: str = Form(""),
     user=Depends(require_admin),
     db: Session = Depends(get_db),
 ):
     plan = db.get(Plan, pid)
-    if not plan or not plan.is_active or plan.code not in CANONICAL_PLAN_CODES:
+    # Hidden (is_active=false) canonical plans stay editable so the super admin
+    # can fix and re-publish them; only legacy `pro` is out of scope.
+    if not plan or plan.code not in CANONICAL_PLAN_CODES:
         return redirect_with_toast(
             "/admin/plans", "That plan is not in the published catalog.", "warn", "Plan unavailable"
         )
@@ -925,6 +947,7 @@ def admin_edit_plan(
     plan.monthly_credits = monthly_credits
     plan.seats = seats
     plan.features = features
+    plan.is_active = str(is_active).lower() in {"1", "on", "true", "yes"}
     _audit(db, user.id, "edit_plan", str(pid), {
         "name": plan.name,
         "price": price_inr,
@@ -934,10 +957,110 @@ def admin_edit_plan(
         "saved_searches": features["saved_searches"],
         "opener": features["opener"],
         "api_access": features["api_access"],
+        "is_active": plan.is_active,
     })
     db.commit()
     target_url = safe_referer_target(request, "/admin/plans")
     return redirect_with_toast(target_url, "", "ok", "Plan updated")
+
+
+# ── Credit packs (top-ups shown on the workspace billing portal) ───────────
+
+_PACK_CURRENCIES = {"USD", "INR"}
+_STRIPE_PRICE_RE = re.compile(r"price_[A-Za-z0-9_]{1,255}")
+
+
+def _pack_form_error(message: str) -> RedirectResponse:
+    return redirect_with_toast("/admin/plans", message, "bad", "Credit pack not saved")
+
+
+def _apply_pack_form(
+    db: Session,
+    pack: CreditPackage,
+    *,
+    name: str,
+    description: str,
+    credits: int,
+    price_usd: int,
+    price_inr: int,
+    currency: str,
+    sort_order: int,
+    stripe_price_id: str,
+    is_active: str,
+) -> str | None:
+    """Validate and apply submitted values. Returns an error message or None."""
+    clean_name = (name or "").strip()
+    if not clean_name:
+        return "Credit pack name is required."
+    try:
+        credits_int = int(credits)
+        usd_int = int(price_usd)
+        inr_int = int(price_inr)
+        sort_int = int(sort_order)
+    except (TypeError, ValueError):
+        return "Credits and prices must be whole numbers."
+    if credits_int < 1:
+        return "A credit pack must grant at least 1 credit."
+    if usd_int < 0 or inr_int < 0:
+        return "Prices cannot be negative."
+    clean_currency = (currency or "").strip().upper()
+    if clean_currency not in _PACK_CURRENCIES:
+        return "Currency must be USD or INR."
+    stripe_id = (stripe_price_id or "").strip()
+    if stripe_id and not _STRIPE_PRICE_RE.fullmatch(stripe_id):
+        return "Invalid Stripe price ID (expected price_...)."
+
+    pack.name = clean_name
+    pack.description = (description or "").strip()
+    pack.credits = credits_int
+    pack.price_usd = usd_int
+    pack.price_inr = inr_int
+    pack.currency = clean_currency
+    pack.sort_order = sort_int
+    pack.stripe_price_id = stripe_id or None
+    pack.is_active = str(is_active).lower() in {"1", "on", "true", "yes"}
+    return None
+
+
+@router.post("/admin/plans/packs/{cid}/edit")
+def admin_edit_credit_pack(
+    request: Request,
+    cid: int,
+    name: str = Form(...),
+    description: str = Form(""),
+    credits: int = Form(...),
+    price_usd: int = Form(0),
+    price_inr: int = Form(0),
+    currency: str = Form("USD"),
+    sort_order: int = Form(0),
+    stripe_price_id: str = Form(""),
+    is_active: str = Form(""),
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    pack = db.get(CreditPackage, cid)
+    if not pack:
+        return redirect_with_toast("/admin/plans", "Credit pack not found.", "warn", "Credit pack")
+    if pack.code in LEGACY_PACK_CODES:
+        return redirect_with_toast(
+            "/admin/plans", "Legacy packs are out of the published catalog.", "warn", "Credit pack"
+        )
+    error = _apply_pack_form(
+        db, pack, name=name, description=description, credits=credits,
+        price_usd=price_usd, price_inr=price_inr, currency=currency,
+        sort_order=sort_order, stripe_price_id=stripe_price_id, is_active=is_active,
+    )
+    if error:
+        db.rollback()
+        return _pack_form_error(error)
+    _audit(db, user.id, "edit_credit_pack", pack.code, {
+        "name": pack.name, "credits": pack.credits, "price_usd": pack.price_usd,
+        "price_inr": pack.price_inr, "currency": pack.currency,
+        "is_active": pack.is_active,
+    })
+    db.commit()
+    target_url = safe_referer_target(request, "/admin/plans")
+    return redirect_with_toast(target_url, "", "ok", "Credit pack updated")
 
 
 # ── Provider vault ────────────────────────────────────────────────────────
@@ -1737,6 +1860,20 @@ def admin_test_smtp(
     _audit(db, user.id, "test_smtp", None, {"result": "ok" if ok else "failed"})
     db.commit()
     return redirect_with_toast("/admin/notifications", message, "ok" if ok else "warn", "SMTP test")
+
+
+@router.post("/admin/notifications/smtp/reveal")
+def admin_reveal_smtp(
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.services.crypto import decrypt_secret
+
+    ensure_provider_defaults(db)
+    smtp = db.query(ProviderConfig).filter(ProviderConfig.key == "smtp").first()
+    _audit(db, user.id, "reveal_smtp", "smtp", {})
+    db.commit()
+    return JSONResponse({"secret": (decrypt_secret(smtp.secret_ciphertext) if smtp else "") or ""})
 
 
 @router.post("/admin/notifications/preview/{key}")

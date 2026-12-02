@@ -97,6 +97,23 @@
       </div>
     </div>
 
+    <!-- Zero-lead explanation -->
+    {% if summary.warnings %}
+    <div style="margin-top:20px;padding:16px 18px;border-radius:14px;background:rgba(180,100,10,0.08);border:1px solid var(--warn);">
+      <div style="font-weight:700;font-size:14px;color:var(--warn);">Finished with 0 new leads — here is why</div>
+      <ul style="margin:8px 0 0;padding-left:18px;font-size:13px;line-height:1.7;color:var(--fg);">
+        {% for w in summary.warnings %}
+        <li>{{ w }}</li>
+        {% endfor %}
+      </ul>
+      {% if summary.sources %}
+      <div class="mono" style="margin-top:10px;font-size:12px;color:var(--mut);word-break:break-word;">
+        {% for s in summary.sources %}{{ s.source }}: {{ s.returned }}{% if s.error %} &times; {{ s.error }}{% endif %}{% if not loop.last %} &middot; {% endif %}{% endfor %}
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+
     <!-- Error display if failed -->
     {% if is_failed and job.error %}
     <div style="margin-top:20px;padding:16px;border-radius:14px;background:rgba(180,35,24,0.08);border:1px solid var(--bad);color:var(--bad);font-size:14px;">
@@ -109,9 +126,10 @@
     <!-- Completion Actions -->
     {% if is_done %}
     <div style="margin-top:24px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding-top:20px;border-top:1px solid var(--line);">
-      <div style="display:flex;align-items:center;gap:8px;color:var(--ok);font-size:14px;font-weight:700;">
-        <span>&#10003; All leads deduplicated, enriched and scored.</span>
+      <div style="display:flex;align-items:center;gap:8px;color:{{ 'var(--ok)' if deliv_cnt else 'var(--warn)' }};font-size:14px;font-weight:700;">
+        <span>{% if deliv_cnt %}&#10003; All leads deduplicated, enriched and scored.{% else %}&#9888; No new leads this run — see the reasons above.{% endif %}</span>
       </div>
+      {% if deliv_cnt %}
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         {% if job.search_id %}
         <a href="/leads/export?fmt=csv&search_id={{ job.search_id }}" class="lf-btn lf-ghost" style="padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);color:var(--fg);font-size:13px;font-weight:700;min-height:42px;text-decoration:none;">Export CSV</a>
@@ -121,6 +139,7 @@
           View delivered leads &rarr;
         </a>
       </div>
+      {% endif %}
     </div>
     {% endif %}
   </div>

@@ -19,6 +19,7 @@ class PublicDirectorySource(Source):
         self.base_url = base_url.rstrip("/")
 
     async def search(self, filters: dict, limit: int, client=None) -> list[RawLead]:
+        self.last_error = None
         keywords = filters.get("keywords") or []
         locations = filters.get("locations") or []
         query = (" ".join(keywords) + " " + " ".join(locations)).strip()
@@ -36,6 +37,7 @@ class PublicDirectorySource(Source):
             resp.raise_for_status()
             rows = resp.json() or []
         except Exception as exc:  # noqa: BLE001
+            self._record_error(exc)
             log.warning("public directory search failed: %s", exc)
             return []
 
@@ -66,6 +68,7 @@ class WikidataDirectorySource(Source):
         self.base_url = base_url.rstrip("/")
 
     async def search(self, filters: dict, limit: int, client=None) -> list[RawLead]:
+        self.last_error = None
         keywords = filters.get("keywords") or []
         locations = filters.get("locations") or []
         term = (" ".join(keywords) + " " + " ".join(locations)).strip()
@@ -92,6 +95,7 @@ class WikidataDirectorySource(Source):
             resp.raise_for_status()
             rows = (resp.json() or {}).get("results", {}).get("bindings", [])
         except Exception as exc:  # noqa: BLE001
+            self._record_error(exc)
             log.warning("wikidata directory search failed: %s", exc)
             return []
 

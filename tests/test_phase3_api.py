@@ -276,6 +276,35 @@ def test_self_serve_api_key_lifecycle(client, db):
     assert client.get("/api/v1/leads", headers={"X-API-Key": new_key}).status_code == 401
 
 
+def test_api_key_delete_frees_slot_and_active_cap_enforced(client, db, monkeypatch):
+    seed = _seed(db)
+    app.dependency_overrides[require_tenant_owner] = lambda: seed.owner
+    app.dependency_overrides[current_org_id] = lambda: seed.org.id
+
+    # _seed already created one active key, so the cap of 2 allows exactly one more.
+    monkeypatch.setattr(settings, "API_KEYS_MAX_ACTIVE", 2)
+
+    first = client.post("/team/api-keys", data={"name": "cap one"})
+    assert first.status_code == 201, first.text
+    over = client.post("/team/api-keys", data={"name": "cap two"})
+    assert over.status_code == 409, over.text
+    assert "limit reached" in over.json()["detail"]
+
+    # Removing a key frees a slot and kills it immediately.
+    removed = client.post(f"/team/api-keys/{first.json()['id']}/delete")
+    assert removed.status_code == 200, removed.text
+    assert client.get(
+        "/api/v1/leads", headers={"X-API-Key": first.json()["key"]}
+    ).status_code == 401
+
+    after = client.post("/team/api-keys", data={"name": "cap three"})
+    assert after.status_code == 201, after.text
+
+    # A deleted key id is gone for good.
+    missing = client.post(f"/team/api-keys/{first.json()['id']}/delete")
+    assert missing.status_code == 404
+
+
 def test_integrations_page_renders_owner_api_key_flow(client, db):
     seed = _seed(db, api_access=True, credits=80)
     app.dependency_overrides[require_tenant_owner] = lambda: seed.owner

@@ -104,7 +104,7 @@
         {% if p.requires_api_key %}
         <input type="hidden" name="requires_api_key" value="on">
         <label style="font-size:13px;color:var(--fg);font-weight:700;">API key / secret <span style="color:var(--mut);font-weight:400;">(leave blank to keep current)</span>
-          <input name="api_key" type="password" class="lf-in" autocomplete="new-password" style="width:100%;box-sizing:border-box;margin-top:6px;">
+          <input name="api_key" type="password" class="lf-in" placeholder="{{ p.secret_mask or 'Enter API key' }}" {% if p.has_db_secret %}data-reveal-url="/admin/providers/{{ p.id }}/reveal"{% endif %} autocomplete="new-password" style="width:100%;box-sizing:border-box;margin-top:6px;">
         </label>
         {% else %}
         <input type="hidden" name="requires_api_key" value="">

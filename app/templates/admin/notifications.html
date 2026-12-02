@@ -13,7 +13,7 @@
           <h2 style="margin:0;font-size:20px;color:var(--fg);">SMTP delivery</h2>
           <p style="margin:4px 0 0;color:var(--mut);font-size:13px;">Stored encrypted in the provider vault. Leave the password blank to keep the current one.</p>
         </div>
-        <button type="submit" formaction="/admin/notifications/smtp/test" formmethod="post" formnovalidate class="lf-btn lf-ghost" style="min-height:40px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surf2);">
+        <button type="submit" formaction="/admin/notifications/smtp/test" formmethod="post" formnovalidate class="lf-btn lf-secondary" style="min-height:40px;padding:8px 14px;border-radius:10px;">
           Test connection
         </button>
       </div>
@@ -21,7 +21,9 @@
         <label style="font-size:13px;color:var(--fg);font-weight:700;">Host<input name="smtp_host" class="lf-in" value="{{ smtp.host }}" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
         <label style="font-size:13px;color:var(--fg);font-weight:700;">Port<input name="smtp_port" type="number" class="lf-in" value="{{ smtp.port }}" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
         <label style="font-size:13px;color:var(--fg);font-weight:700;">Username<input name="smtp_user" class="lf-in" value="{{ smtp.user }}" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
-        <label style="font-size:13px;color:var(--fg);font-weight:700;">Password<input name="smtp_password" type="password" class="lf-in" placeholder="••••••••" autocomplete="new-password" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
+        <label style="font-size:13px;color:var(--fg);font-weight:700;">Password
+          <input id="smtp-pw-input" name="smtp_password" type="password" class="lf-in" placeholder="••••••••" autocomplete="new-password" {% if smtp.has_password %}data-reveal-url="/admin/notifications/smtp/reveal"{% endif %} style="width:100%;box-sizing:border-box;margin-top:6px;">
+        </label>
         <label style="font-size:13px;color:var(--fg);font-weight:700;">From address<input name="smtp_from" class="lf-in" value="{{ smtp.from }}" style="width:100%;box-sizing:border-box;margin-top:6px;"></label>
         <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--fg);font-weight:700;min-height:44px;"><input type="checkbox" name="smtp_tls" value="on" {{ 'checked' if smtp.tls else '' }}> Use STARTTLS</label>
       </div>

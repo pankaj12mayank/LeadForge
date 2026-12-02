@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.config import settings
 from app.db import SessionLocal
 from app.models import CreditLedger, Organization, Payment, Plan
 
@@ -79,6 +80,11 @@ def main() -> None:
     parser.add_argument("--count", type=int, default=12, help="Number of demo rows (default: 12)")
     parser.add_argument("--clear", action="store_true", help="Remove demo rows instead of adding them")
     args = parser.parse_args()
+
+    if settings.is_prod and not args.clear:
+        raise SystemExit(
+            "scripts.seed_demo_payments is for local demos only; refusing to run with APP_ENV=prod."
+        )
 
     db = SessionLocal()
     try:

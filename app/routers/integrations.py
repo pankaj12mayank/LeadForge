@@ -49,6 +49,29 @@ def _audit(db: Session, actor_id: int, action: str, target: str) -> None:
     db.add(AuditLog(actor_id=actor_id, action=action, target=target, meta={"source": "self_serve"}))
 
 
+def _active_key_count(db: Session, org_id: int) -> int:
+    return (
+        db.query(ApiKey)
+        .filter(ApiKey.org_id == org_id, ApiKey.revoked_at.is_(None))
+        .count()
+    )
+
+
+def _key_limit_reached(db: Session, org_id: int) -> JSONResponse | None:
+    """Return 409 when the org already holds the maximum active keys."""
+    if _active_key_count(db, org_id) < settings.API_KEYS_MAX_ACTIVE:
+        return None
+    return JSONResponse(
+        {
+            "detail": (
+                f"Active API key limit reached ({settings.API_KEYS_MAX_ACTIVE}). "
+                "Revoke or remove an old key before creating another."
+            )
+        },
+        status_code=409,
+    )
+
+
 def _new_key(db: Session, org_id: int, actor_id: int, name: str) -> tuple[ApiKey, str]:
     raw = "lfk_" + secrets.token_urlsafe(32)
     row = ApiKey(
@@ -128,6 +151,8 @@ def integrations_page(
         plan=plan,
         credits=entitlements.get("credits"),
         api_keys=_api_key_rows(db, org_id),
+        key_limit=settings.API_KEYS_MAX_ACTIVE,
+        active_key_count=_active_key_count(db, org_id),
         webhooks=_webhook_rows(db, org_id),
         settings=settings,
         csrf_token=create_csrf_token(request.cookies.get("session") or ""),
@@ -173,6 +198,9 @@ def create_api_key(
 ):
     if not _feature_allowed(db, org_id):
         return _denied()
+    over_limit = _key_limit_reached(db, org_id)
+    if over_limit:
+        return over_limit
     row, raw = _new_key(db, org_id, user.id, name)
     _audit(db, user.id, "api_key.created", str(row.id))
     db.commit()
@@ -193,6 +221,12 @@ def rotate_api_key(
         return JSONResponse({"detail": "API key not found"}, status_code=404)
     if old.revoked_at is None:
         old.revoked_at = datetime.now(timezone.utc)
+    else:
+        # Rotating an already-revoked key adds a brand-new active key, so the
+        # active-key cap applies; rotating a live key is net-zero (revoke + add).
+        over_limit = _key_limit_reached(db, org_id)
+        if over_limit:
+            return over_limit
     old.rotated_at = datetime.now(timezone.utc)
     row, raw = _new_key(db, org_id, user.id, f"{old.name} (rotated)")
     _audit(db, user.id, "api_key.rotated", str(old.id))
@@ -217,6 +251,26 @@ def revoke_api_key(
     _audit(db, user.id, "api_key.revoked", str(row.id))
     db.commit()
     return {"status": "revoked", "id": row.id}
+
+
+@router.post("/team/api-keys/{key_id}/delete")
+def delete_api_key(
+    key_id: int,
+    user=Depends(require_tenant_owner),
+    org_id: int = Depends(current_org_id),
+    db: Session = Depends(get_db),
+):
+    """Permanently remove a key row (revoke first if you need an audit trail)."""
+    if not _feature_allowed(db, org_id):
+        return _denied()
+    row = db.query(ApiKey).filter(ApiKey.id == key_id, ApiKey.org_id == org_id).first()
+    if not row:
+        return JSONResponse({"detail": "API key not found"}, status_code=404)
+    prefix = row.prefix
+    db.delete(row)
+    _audit(db, user.id, "api_key.deleted", str(key_id))
+    db.commit()
+    return {"status": "deleted", "id": key_id, "prefix": prefix}
 
 
 @router.get("/team/webhooks")

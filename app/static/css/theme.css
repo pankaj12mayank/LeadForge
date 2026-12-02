@@ -202,8 +202,19 @@ html, body {
 }
 
 /* Native selects: one global arrow, theme-aware, with space on both sides. */
-.lf-select-wrap { position: relative; display: block; width: 100%; }
-.lf-select-wrap-inline { flex: 1 1 180px; width: auto; min-width: 0; }
+.lf-select-wrap { position: relative; display: block; width: 100%; max-width: 100%; }
+.lf-select-wrap-inline {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.lf-select-wrap-inline > select.lf-select-wrapped {
+  width: auto;
+  min-width: 140px;
+}
 select.lf-select-wrapped {
   -webkit-appearance: none !important;
   appearance: none !important;
@@ -225,6 +236,33 @@ select.lf-select-wrapped {
   opacity: 0.9;
 }
 .lf-select-wrap:hover::after { border-color: var(--acc); }
+
+/* Eye hover / pin button on every password and API key field */
+.lf-pw-wrap { position: relative; display: block; width: 100%; max-width: 100%; }
+.lf-pw-wrap > input.lf-pw-input { padding-right: 46px !important; }
+.lf-pw-eye {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surf);
+  color: var(--mut);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.lf-pw-eye:hover, .lf-pw-eye:focus-visible, .lf-pw-eye.is-revealed {
+  border-color: var(--acc);
+  color: var(--acc);
+  background: var(--surf2);
+}
 
 .lf-ghost:hover {
   border-color: var(--acc);
@@ -400,6 +438,7 @@ select.lf-select-wrapped {
 
 /* ---------- Global 3D Loading Overlay ---------- */
 .lf-loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(8,10,14,.18);backdrop-filter:blur(8px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .22s ease,visibility .22s ease;z-index:12000}
+body.lf-busy{overflow:hidden}
 .lf-loading.is-visible{opacity:1;visibility:visible}
 .lf-loading-card{display:flex;align-items:center;gap:22px;padding:22px 26px;border-radius:24px;background:color-mix(in srgb,var(--surf) 92%, transparent);border:1px solid var(--line);box-shadow:var(--shadow-h),0 0 0 1px rgba(255,255,255,.03);transform:translateY(8px) scale(.985);transition:transform .22s ease}
 .lf-loading.is-visible .lf-loading-card{transform:translateY(0) scale(1)}

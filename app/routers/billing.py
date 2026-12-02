@@ -74,10 +74,7 @@ def billing_portal(
     plans = active_plans(db)
     packages = (
         db.query(CreditPackage)
-        .filter(
-            CreditPackage.is_active.is_(True),
-            CreditPackage.code.in_(["pack_50", "pack_200", "pack_750"]),
-        )
+        .filter(CreditPackage.is_active.is_(True))
         .order_by(CreditPackage.sort_order.asc(), CreditPackage.id.asc())
         .all()
     )
@@ -103,7 +100,7 @@ def billing_portal(
         "portal.html",
         active_page="billing",
         page_title="Billing & Plans",
-        page_sub="Manage your global subscription, invoices and credit packs",
+        page_sub="Manage your workspace plan, team seats, invoices and payment transactions",
         sub=sub,
         plan=plan,
         plans=plans,

@@ -36,7 +36,7 @@
           <input type="hidden" name="per_page" value="{{ per_page|default(10) }}">
           <input type="hidden" name="action" value="{{ action_filter|default('') }}">
           <input type="hidden" name="q" value="{{ q|default('') }}">
-          <button type="submit" class="lf-btn lf-ghost" style="min-height:42px;padding:8px 14px;">Clear this page</button>
+          <button type="submit" class="lf-btn lf-secondary" style="min-height:42px;padding:8px 14px;border-radius:10px;font-size:13px;font-weight:700;">Clear this page</button>
         </form>
         <form method="post" action="/admin/audit/clear"
               data-lf-confirm="Clear every audit log entry? This cannot be undone." data-lf-confirm-title="Clear all logs" data-lf-confirm-danger="1" style="margin:0;">

@@ -59,6 +59,23 @@ def _setup_workspace(db, *, user_role: Role, org_role: OrgRole):
         db.add(plan)
         db.flush()
 
+    if not db.query(Plan).filter(Plan.code == "growth").first():
+        db.add(
+            Plan(
+                code="growth",
+                name="Growth",
+                price_inr=2999,
+                price_usd_monthly=79,
+                price_usd_annual=790,
+                monthly_credits=250,
+                seats=5,
+                sort_order=20,
+                is_active=True,
+                features={"scoring": "full", "opener": True, "api_access": True, "saved_searches": True},
+            )
+        )
+        db.flush()
+
     db.add(Subscription(org_id=org.id, plan_id=plan.id, status=SubStatus.active))
     db.add(CreditLedger(org_id=org.id, delta=42, reason="seed"))
     db.commit()
@@ -844,3 +861,113 @@ def test_worker_admin_test_flag_no_longer_bypasses_billing(db, monkeypatch):
     assert get_credits(org.id, db) == starting_credits - 1
     # Legacy flag no longer survives into the final billing summary.
     assert not refreshed.result_summary.get("admin_test")
+
+
+def test_single_row_bulk_actions_ai_engine_and_docs_integrity():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    css = (root / "app" / "static" / "css" / "theme.css").read_text(encoding="utf-8")
+    assert ".lf-select-wrap-inline" in css
+    assert "flex: 0 0 auto;" in css
+
+    leads_tpl = (root / "app" / "templates" / "leads.html").read_text(encoding="utf-8")
+    assert 'flex-wrap:nowrap;' in leads_tpl
+
+    ai_tpl = (root / "app" / "templates" / "admin" / "ai_providers.html").read_text(encoding="utf-8")
+    assert 'class="lf-btn lf-secondary" id="lf-ai-models-button"' in ai_tpl
+    assert 'formaction="/admin/ai-providers/{{ provider.id }}/test" class="lf-btn lf-secondary"' in ai_tpl
+
+    base_tpl = (root / "app" / "templates" / "base.html").read_text(encoding="utf-8")
+    assert "htmx:afterSwap" in base_tpl
+
+    reqs = (root / "requirements.txt").read_text(encoding="utf-8")
+    assert "requests==" in reqs and "fastapi==" in reqs
+
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    assert "docs/screenshots/01-landing.png" in readme
+    assert "docs/screenshots/04-leads-workspace.png" in readme
+    assert "docs/screenshots/08-admin-ai-engine.png" in readme
+    for rel_img in (
+        "01-landing.png",
+        "02-member-dashboard.png",
+        "03-lead-search-studio.png",
+        "04-leads-workspace.png",
+        "05-admin-overview.png",
+        "06-admin-lead-search.png",
+        "07-admin-lead-sources.png",
+        "08-admin-ai-engine.png",
+        "09-admin-payments.png",
+        "10-admin-notifications.png",
+        "11-blog-studio.png",
+        "12-owner-billing.png",
+    ):
+        assert (root / "docs" / "screenshots" / rel_img).exists()
+
+
+def test_no_gateway_setup_leak_and_eye_hover_everywhere(db):
+    from pathlib import Path
+    from app.models import AuditLog, ProviderConfig
+    from app.services.crypto import encrypt_secret
+    from app.services.provider_vault import ensure_provider_defaults
+
+    root = Path(__file__).resolve().parents[1]
+    base_html = (root / "app" / "templates" / "base.html").read_text(encoding="utf-8")
+    assert "lfWrapPasswords" in base_html
+    assert "lf-pw-eye" in base_html
+    assert "mouseenter" in base_html and "mouseleave" in base_html
+
+    portal_tpl = (root / "app" / "templates" / "portal.html").read_text(encoding="utf-8")
+    checkout_tpl = (root / "app" / "templates" / "checkout.html").read_text(encoding="utf-8")
+    assert "Online payments are not configured yet" not in portal_tpl
+    assert "Gateway Setup" not in portal_tpl
+    assert "Gateway setup required" not in portal_tpl
+    assert "Gateway Setup" not in checkout_tpl
+
+    owner, org, membership = _setup_workspace(
+        db, user_role=Role.tenant_owner, org_role=OrgRole.owner
+    )
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[require_user] = lambda: owner
+    app.dependency_overrides[current_membership] = lambda: membership
+    app.dependency_overrides[current_org_id] = lambda: org.id
+    try:
+        with TestClient(app) as client:
+            portal = client.get("/billing/portal")
+            assert portal.status_code == 200
+            assert "Online payments are not configured yet" not in portal.text
+            assert "Gateway Setup" not in portal.text
+            assert "Gateway setup required" not in portal.text
+    finally:
+        app.dependency_overrides.clear()
+
+    admin_user, _, _ = _setup_workspace(
+        db, user_role=Role.system_owner, org_role=OrgRole.owner
+    )
+    ensure_provider_defaults(db)
+    smtp = db.query(ProviderConfig).filter(ProviderConfig.key == "smtp").first()
+    smtp.secret_ciphertext = encrypt_secret("smtp-secret-9988")
+    db.commit()
+
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[require_admin] = lambda: admin_user
+    try:
+        with TestClient(app) as client:
+            notif = client.get("/admin/notifications")
+            assert notif.status_code == 200
+            assert "smtp-secret-9988" not in notif.text
+            assert 'data-reveal-url="/admin/notifications/smtp/reveal"' in notif.text
+            assert "lf-smtp-reveal" not in notif.text
+
+            ai_page = client.get("/admin/ai-providers")
+            assert ai_page.status_code == 200
+            assert "Reveal key" not in ai_page.text
+            assert "lf-ai-reveal" not in ai_page.text
+
+            rev = client.post("/admin/notifications/smtp/reveal")
+            assert rev.status_code == 200
+            assert rev.json()["secret"] == "smtp-secret-9988"
+            audit_row = db.query(AuditLog).filter(AuditLog.action == "reveal_smtp").first()
+            assert audit_row is not None
+    finally:
+        app.dependency_overrides.clear()

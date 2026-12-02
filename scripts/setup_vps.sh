@@ -16,8 +16,13 @@ echo "[setup] creating database and user..."
 DB_NAME="${DB_NAME:-leadforge}"
 DB_USER="${DB_USER:-leadforge}"
 DB_PASSWORD="$(openssl rand -hex 24)"
-sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='$DB_USER'" | grep -q 1 || \
-  sudo -u postgres psql -c "CREATE ROLE $DB_USER WITH LOGIN PASSWORD '$DB_PASSWORD';"
+if sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='$DB_USER'" | grep -q 1; then
+  # Re-running setup rotates the role to the password written into .env below.
+  # Without this the app would keep using a credential the role no longer has.
+  sudo -u postgres psql -c "ALTER ROLE \"$DB_USER\" WITH LOGIN PASSWORD '$DB_PASSWORD';"
+else
+  sudo -u postgres psql -c "CREATE ROLE \"$DB_USER\" WITH LOGIN PASSWORD '$DB_PASSWORD';"
+fi
 sudo -u postgres createdb -O "$DB_USER" "$DB_NAME" 2>/dev/null || true
 
 echo "[setup] creating unprivileged service user..."

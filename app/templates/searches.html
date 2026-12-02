@@ -8,7 +8,6 @@
 {% set mem_role = (membership.role.value|default(membership.role)) if membership is defined and membership else '' %}
 {% set user_role = (user.role.value|default(user.role)) if user and user.role else '' %}
 {% set is_ws_owner = (mem_role == 'owner') or (not mem_role and user_role in ['tenant_owner', 'user']) %}
-{% set src_info = source_summary if source_summary is defined else {'ready_count': 0, 'total': 0} %}
 {% set ws_stats = stats if stats is defined else {'total_searches': searches|length, 'running_jobs': 0, 'completed_jobs': 0, 'total_leads': 0} %}
 
 <div class="lf-view" style="display:flex;flex-direction:column;gap:22px;width:100%;">
@@ -30,9 +29,6 @@
         <p style="margin:6px 0 0;font-size:14px;color:var(--mut);line-height:1.5;">Combine natural language with optional guided filters. Unused credits for undelivered leads are refunded automatically.</p>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span class="mono" style="font-size:12px;color:{{ 'var(--ok)' if src_info.ready_count > 0 else 'var(--warn)' }};font-weight:700;padding:5px 11px;border-radius:8px;background:var(--surf2);border:1px solid var(--line);">
-          {{ 'Ready for discovery' if src_info.ready_count > 0 else 'Setup needed' }}
-        </span>
         <span class="mono" style="font-size:12px;color:var(--acc);font-weight:700;padding:5px 11px;border-radius:8px;background:var(--surf2);border:1px solid var(--line);">1 credit = 1 lead</span>
       </div>
     </div>
@@ -232,7 +228,11 @@
               </td>
               <td style="padding:14px 14px;">
                 {% if latest_st == 'done' %}
-                  {{ badge("Done", kind="ok") }}
+                  {% if l_count == 0 and (latest_j.result_summary or {}).get('warnings') %}
+                    {{ badge("No leads", kind="warn") }}
+                  {% else %}
+                    {{ badge("Done", kind="ok") }}
+                  {% endif %}
                 {% elif latest_st == 'running' %}
                   <span class="lf-badge"><span class="dot lf-dot" style="background:var(--acc2);"></span><span>Running</span></span>
                 {% elif latest_st == 'failed' %}

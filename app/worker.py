@@ -190,7 +190,8 @@ _enrich_cache = DomainCache()
 
 
 async def _run_sources(
-    org_id, features, plan, limit, providers=None, *, client=None, db=None, job_id=None
+    org_id, features, plan, limit, providers=None, *, client=None, db=None,
+    job_id=None, state=None,
 ):
     srcs = sources.get_sources(
         features, providers, region=getattr(plan, "region", None), client=client
@@ -202,11 +203,13 @@ async def _run_sources(
         return_exceptions=True,
     )
     leads = []
+    report: list[dict] = []
     query_hash = cost.query_hash(plan.filters)
     for src, res in zip(srcs, results):
         failed = isinstance(res, BaseException)
         if failed:
             log.warning("source %s failed: %s", src.name, res)
+            report.append({"source": src.name, "returned": 0, "error": str(res)[:300]})
             continue
         policy = getattr(src, "policy", None) or policy_for(src.name).as_dict()
         for lead in res or []:
@@ -221,6 +224,13 @@ async def _run_sources(
                 "captured_at": _now().isoformat(),
             }
             leads.append(lead)
+        entry = {"source": src.name, "returned": len(res or [])}
+        source_error = getattr(src, "last_error", None)
+        if source_error:
+            # Fail-soft sources return [] on error; keep the reason so a
+            # zero-lead run can explain itself on the job page.
+            entry["error"] = str(source_error)[:300]
+        report.append(entry)
         if db is not None:
             estimate = cost.SOURCE_COST_USD.get(src.name, 0.0)
             if estimate:
@@ -234,7 +244,71 @@ async def _run_sources(
                     units=len(res or []),
                     success=True,
                 )
+    if state is not None:
+        state["source_report"] = report
     return leads
+
+
+# Plan feature -> (vault keys that satisfy it, label). Used only to decide
+# whether *any* paid source was available; the user-facing warning stays
+# provider-agnostic so members never learn per-provider readiness.
+_PAID_SOURCE_OPTIONS = {
+    "apollo": (("apollo",), "Apollo"),
+    "websearch": (("tavily", "serper"), "web search"),
+    "places": (("google_places",), "Google Places"),
+    "hunter": (("hunter",), "Hunter"),
+    "skrapp": (("skrapp",), "Skrapp"),
+}
+
+
+def _zero_lead_warnings(features, providers, report) -> list[str]:
+    """Explain on the job page why a finished run delivered no leads."""
+    warnings: list[str] = []
+    providers = providers or {}
+    allowed = set((features or {}).get("sources") or [])
+
+    def _ready(key: str) -> bool:
+        snap = providers.get(key)
+        return bool(snap and snap.enabled and snap.configured)
+
+    paid_keys = {
+        key
+        for option, (keys, _label) in _PAID_SOURCE_OPTIONS.items()
+        if option in allowed
+        for key in keys
+    }
+    paid_ready = any(_ready(key) for key in paid_keys)
+    if paid_keys and not paid_ready:
+        warnings.append(
+            "This run could not use any paid lead source (no provider API keys "
+            "are configured). Only the free public directories were used — they "
+            "match business names and locations, not roles, intent or funding stage."
+        )
+    if report is None:
+        return warnings
+    if not report:
+        warnings.append(
+            "No lead source ran for this job — enable a source for this plan and rerun."
+        )
+        return warnings
+    errors = [f"{e['source']} ({e['error']})" for e in report if e.get("error")]
+    if errors:
+        shown = "; ".join(errors[:4])
+        if len(errors) > 4:
+            shown += f" (+{len(errors) - 4} more)"
+        warnings.append("Source errors: " + shown + ".")
+    if not errors:
+        if paid_keys and not paid_ready:
+            warnings.append(
+                "Ask your system administrator to configure lead-source API keys, "
+                "or simplify the query so the free directories can match it, then rerun."
+            )
+        else:
+            warnings.append(
+                "Every source that ran found no matches for this query — try a "
+                "broader or simpler query."
+            )
+    return warnings
 
 
 async def _execute_job(
@@ -250,7 +324,7 @@ async def _execute_job(
     )
     raw_leads = await _run_sources(
         org_id, plan_features, plan_obj, target, providers,
-        client=client, db=db, job_id=job_id,
+        client=client, db=db, job_id=job_id, state=state,
     )
 
     # Dedupe and suppress before any credit is reserved: re-runs and opted-out
@@ -302,7 +376,7 @@ async def _execute_job(
     for lead in delivered:
         lead["_lf_verifications"] = verification.verify_lead(lead)
 
-    return delivered, {
+    summary = {
         "target_count": target,
         "collected": len(raw_leads),
         "deduplicated": deduplicated,
@@ -312,6 +386,19 @@ async def _execute_job(
         "region": getattr(plan_obj, "region", None),
         "query_hash": cost.query_hash(plan_obj.filters),
     }
+    report = state.get("source_report")
+    if report is not None:
+        summary["sources"] = report
+    if not delivered:
+        if raw_leads:
+            summary["warnings"] = [
+                f"All {len(raw_leads)} matches were duplicates of leads you "
+                "already have or were suppressed by the opt-out list — there "
+                "was nothing new to deliver."
+            ]
+        else:
+            summary["warnings"] = _zero_lead_warnings(plan_features, providers, report)
+    return delivered, summary
 
 
 async def _run_pipeline(

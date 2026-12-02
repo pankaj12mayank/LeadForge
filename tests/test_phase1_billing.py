@@ -385,7 +385,7 @@ def test_credit_pack_checkout_does_not_change_subscription(client, monkeypatch):
 def test_billing_portal_shows_only_active_credit_packs_with_currency(client):
     http, db, org, plan, sub = client
     db.add(CreditPackage(
-        code="legacy_active", name="Starter Pack", description="Legacy", credits=25,
+        code="starter_pack", name="Starter Pack", description="Legacy", credits=25,
         price_usd=0, price_inr=499, currency="INR", is_active=True,
     ))
     db.add(CreditPackage(
@@ -400,9 +400,11 @@ def test_billing_portal_shows_only_active_credit_packs_with_currency(client):
 
     portal = http.get("/billing/portal")
 
+    # The super-admin credit pack editor (Admin → Plans) owns this catalog, so
+    # every active pack is sold — not a hard-coded subset of codes.
     assert portal.status_code == 200
-    assert "Starter Pack" not in portal.text
-    assert "499" not in portal.text
+    assert "Starter Pack" in portal.text
+    assert "499" in portal.text
     assert "$15" in portal.text
     assert "Disabled" not in portal.text
     assert "Credits stay available until used." in portal.text

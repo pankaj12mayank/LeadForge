@@ -115,6 +115,8 @@ class Settings(BaseSettings):
     RATE_LIMIT_JOBS_PER_HOUR: int = 20
     RATE_LIMIT_AUTH_PER_HOUR: int = 15
     TRUSTED_PROXY_CIDRS: str = ""  # Comma-separated CIDRs/IPs trusted to set X-Forwarded-For
+    # Workspace API keys: cap on concurrently active (non-revoked) keys per org.
+    API_KEYS_MAX_ACTIVE: int = 10
 
     # Phase 5 — production operations (configuration only; no prod code edits)
     LF_DISABLE_EMBEDDED_WORKER: bool = False

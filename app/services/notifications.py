@@ -541,11 +541,21 @@ def variables_for(key: str, context: dict[str, Any]) -> dict[str, Any]:
 def smtp_config(db: Session | None) -> dict[str, Any]:
     snap = resolve_provider(db, "smtp")
     cfg = dict(snap.config or {})
+    pw = snap.api_key or ""
+    has_pw = bool(pw)
+    if db is not None and not has_pw:
+        from app.models import ProviderConfig
+
+        row = db.query(ProviderConfig).filter(ProviderConfig.key == "smtp").first()
+        if row and row.secret_ciphertext:
+            has_pw = True
+            cfg = dict(row.config_json or cfg)
     return {
         "host": cfg.get("host") or "",
         "port": int(cfg.get("port") or 587),
         "user": cfg.get("user") or "",
-        "password": snap.api_key or "",
+        "password": pw,
+        "has_password": has_pw,
         "from": cfg.get("from") or settings.SMTP_FROM,
         "tls": bool(cfg.get("tls", True)),
     }

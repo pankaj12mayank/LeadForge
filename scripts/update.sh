@@ -8,12 +8,27 @@ LEADFORGE_WORKER_SERVICE="${LEADFORGE_WORKER_SERVICE:-leadforge-worker}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/leadforge}"
 cd "$APP_DIR"
 
+# Load the app config so this script also works from a plain sudo shell, where
+# DATABASE_URL is not exported. `set -u` would otherwise abort before backup.
+if [ ! -f "$APP_DIR/.env" ]; then
+  echo "Missing $APP_DIR/.env (run scripts/setup_vps.sh first)." >&2
+  exit 2
+fi
+set -a
+# shellcheck disable=SC1091
+source "$APP_DIR/.env"
+set +a
+
+# libpq tools reject SQLAlchemy's `+psycopg2` scheme suffix.
+PG_URL="${DATABASE_URL/postgresql+psycopg2:/postgresql:}"
+export PGPASSFILE="${PGPASSFILE:-$APP_DIR/.pgpass}"
+
 mkdir -p "$BACKUP_DIR"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 
 # Never use a password on the command line; credentials come from ~/.pgpass.
 echo "Creating pre-deploy database backup..."
-pg_dump --format=custom --file="$BACKUP_DIR/pre-deploy-$STAMP.dump" "$DATABASE_URL"
+pg_dump --format=custom --file="$BACKUP_DIR/pre-deploy-$STAMP.dump" "$PG_URL"
 
 # Record current migration so a failed deploy can be rolled back deterministically.
 CURRENT_REVISION="$("$APP_DIR/venv/bin/alembic" current | awk '/^[^ ]+ \(head\)/{print $1; exit} /^[^ ]+$/{print $1; exit}')"
@@ -43,6 +58,6 @@ done
 
 echo "Health check failed after update — restoring previous revision and backup." >&2
 "$APP_DIR/venv/bin/alembic" downgrade "$CURRENT_REVISION"
-pg_restore --clean --if-exists --dbname="$DATABASE_URL" "$BACKUP_DIR/pre-deploy-$STAMP.dump"
+pg_restore --clean --if-exists --dbname="$PG_URL" "$BACKUP_DIR/pre-deploy-$STAMP.dump"
 restart_service
 exit 1

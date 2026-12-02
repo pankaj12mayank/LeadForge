@@ -114,6 +114,7 @@
       }
       window.lfShowLoading = function(msg) {
         pending += 1;
+        document.body.classList.add('lf-busy');
         clearTimeout(hideTimer); clearTimeout(showTimer);
         if (pending === 1) showTimer = setTimeout(function() { actuallyShow(msg); }, SHOW_DELAY_MS);
         else setMsg(msg);
@@ -132,6 +133,13 @@
         var form = e.target;
         if (!form || form.dataset.lfNoLoading === '1' || e.defaultPrevented) return;
         window.lfShowLoading(form.dataset.lfLoadingMsg || 'Processing…');
+        // Forms handled entirely by JS (an onsubmit handler that calls
+        // preventDefault) never navigate, so nothing else would release the
+        // overlay. Re-check on the next tick and drop it if the default was
+        // taken over — otherwise the spinner spins forever.
+        setTimeout(function() {
+          if (e.defaultPrevented) window.lfHideLoading(true);
+        }, 0);
       }, true);
       document.addEventListener('click', function(e) {
         var a = e.target.closest && e.target.closest('a[href]');
@@ -224,22 +232,16 @@
       window.lfCloseModal();
     };
 
-    window.lfOpenModal = function(htmlContentOrId) {
-      lfLastFocused = document.activeElement;
+    // Show the modal shell that already holds its content. Kept separate from
+    // lfOpenModal so callers that build nodes in JS (lfConfirm) keep their
+    // onclick handlers: re-assigning innerHTML would silently drop them.
+    window.lfShowModal = function() {
       var modal = document.getElementById('lf-modal');
       var overlay = document.getElementById('lf-modal-overlay');
-      var body = document.getElementById('lf-modal-body');
-      
-      var content = htmlContentOrId;
-      var el = document.getElementById(htmlContentOrId);
-      if (el) {
-        content = el.innerHTML;
-      }
-      body.innerHTML = content;
       modal.style.display = 'flex';
       overlay.style.display = 'block';
       document.body.style.overflow = 'hidden';
-      
+
       var closeBtn = document.getElementById('lf-modal-close-btn');
       if (closeBtn) closeBtn.focus();
       modal.onkeydown = function(e) {
@@ -250,6 +252,20 @@
         if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
         else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
       };
+    };
+
+    window.lfOpenModal = function(htmlContentOrId) {
+      lfLastFocused = document.activeElement;
+      var body = document.getElementById('lf-modal-body');
+      var content = htmlContentOrId;
+      var el = document.getElementById(htmlContentOrId);
+      if (el) {
+        content = el.innerHTML;
+      }
+      body.innerHTML = content;
+      if (window.lfWrapSelects) window.lfWrapSelects();
+      if (window.lfWrapPasswords) window.lfWrapPasswords();
+      window.lfShowModal();
     };
 
     window.lfCloseModal = function(id) {
@@ -330,8 +346,11 @@
         body.innerHTML = '';
         body.appendChild(wrap);
         body.appendChild(actions);
+        // Do NOT call lfOpenModal here: re-serialising the body would destroy the
+        // onclick handlers just attached to `cancel` and `confirm`.
+        lfLastFocused = document.activeElement;
         lfConfirmResolver = resolve;
-        window.lfOpenModal('lf-modal-body');
+        window.lfShowModal();
       });
     };
 
@@ -380,10 +399,11 @@
     window.lfWrapSelects = function() {
       document.querySelectorAll('select:not(.lf-select-wrapped)').forEach(function(sel) {
         if (sel.parentElement && sel.parentElement.classList.contains('lf-select-wrap')) return;
+        var parentDisplay = sel.parentElement ? getComputedStyle(sel.parentElement).display : '';
         sel.classList.add('lf-select-wrapped');
         var wrap = document.createElement('span');
         wrap.className = 'lf-select-wrap';
-        if (sel.parentElement && sel.parentElement.style.display === 'flex') {
+        if (sel.style.width === 'auto' || parentDisplay === 'flex' || parentDisplay === 'inline-flex') {
           wrap.classList.add('lf-select-wrap-inline');
         }
         sel.parentNode.insertBefore(wrap, sel);
@@ -394,6 +414,104 @@
       document.addEventListener('DOMContentLoaded', window.lfWrapSelects);
     } else {
       window.lfWrapSelects();
+    }
+
+    // Eye hover button inside every password & API-key input across the app.
+    window.lfWrapPasswords = function() {
+      var eyeOpenSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+      var eyeOffSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 7 11 7a21.8 21.8 0 0 1-2.66 3.92"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>';
+      document.querySelectorAll('input[type="password"]:not(.lf-pw-wrapped)').forEach(function(inp) {
+        if (inp.parentElement && inp.parentElement.classList.contains('lf-pw-wrap')) return;
+        inp.classList.add('lf-pw-wrapped', 'lf-pw-input');
+        var wrap = document.createElement('span');
+        wrap.className = 'lf-pw-wrap';
+        if (inp.style.marginTop) {
+          wrap.style.marginTop = inp.style.marginTop;
+          inp.style.marginTop = '0px';
+        }
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'lf-pw-eye';
+        btn.setAttribute('aria-label', 'Hover to show value');
+        btn.setAttribute('title', inp.dataset.revealUrl ? 'Hover to view stored value • Click to keep visible' : 'Hover to show • Click to keep visible');
+        btn.innerHTML = eyeOpenSvg;
+        var active = false;
+        var setVisual = function(vis) {
+          inp.type = vis ? 'text' : 'password';
+          btn.classList.toggle('is-revealed', vis);
+          btn.innerHTML = vis ? eyeOffSvg : eyeOpenSvg;
+        };
+        var restore = function(force) {
+          active = false;
+          if (!force && btn.dataset.pinned === '1') return;
+          if (force) btn.dataset.pinned = '0';
+          if (inp.dataset.peeking === '1') {
+            inp.value = '';
+            delete inp.dataset.peeking;
+          }
+          setVisual(false);
+        };
+        var reveal = function() {
+          active = true;
+          var revealUrl = inp.dataset.revealUrl;
+          if (revealUrl && !inp.value) {
+            if (inp.dataset.cachedSecret) {
+              inp.dataset.peeking = '1';
+              inp.value = inp.dataset.cachedSecret;
+              setVisual(true);
+              return;
+            }
+            var reqOpts = { method: 'POST', headers: { 'X-Requested-With': 'fetch' } };
+            if (inp.dataset.revealField) {
+              var fd = new FormData();
+              fd.append('field', inp.dataset.revealField);
+              reqOpts.body = fd;
+            }
+            fetch(revealUrl, reqOpts)
+              .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, data: data }; }); })
+              .then(function(res) {
+                if (!res.ok || !res.data || !res.data.secret) return;
+                inp.dataset.cachedSecret = res.data.secret;
+                if ((active || btn.dataset.pinned === '1') && !inp.value) {
+                  inp.dataset.peeking = '1';
+                  inp.value = res.data.secret;
+                  setVisual(true);
+                }
+              })
+              .catch(function() {});
+            return;
+          }
+          setVisual(true);
+        };
+        inp.addEventListener('input', function() {
+          delete inp.dataset.peeking;
+          delete inp.dataset.cachedSecret;
+        });
+        if (inp.form && !inp.dataset.pwSubmitGuard) {
+          inp.dataset.pwSubmitGuard = '1';
+          inp.form.addEventListener('submit', function() {
+            restore(true);
+          });
+        }
+        btn.addEventListener('mouseenter', reveal);
+        btn.addEventListener('mouseleave', function() { restore(false); });
+        btn.addEventListener('focus', reveal);
+        btn.addEventListener('blur', function() { restore(false); });
+        btn.addEventListener('click', function(e) {
+          e.preventDefault();
+          var pin = btn.dataset.pinned !== '1';
+          btn.dataset.pinned = pin ? '1' : '0';
+          if (pin) reveal(); else restore(true);
+        });
+        inp.parentNode.insertBefore(wrap, inp);
+        wrap.appendChild(inp);
+        wrap.appendChild(btn);
+      });
+    };
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', window.lfWrapPasswords);
+    } else {
+      window.lfWrapPasswords();
     }
 
     // Dropdown state lives on the wrapper so aria stays in sync.
@@ -419,6 +537,29 @@
     };
     document.addEventListener('click', function(e) {
       if (!e.target.closest('.lf-dropdown-wrapper')) window.lfCloseAllDropdowns();
+    });
+
+    // Background scroll guard.
+    // The global loader is pointer-events:none and the app shell keeps its own
+    // scroll containers (fixed sidebar, responsive tables), so locking
+    // document.body alone is not enough: wheel/touch events fall straight
+    // through to them. Block scrolling while a dialog or the loader is up,
+    // while still letting the dialog body itself scroll.
+    function lfScrollLockActive() {
+      var modal = document.getElementById('lf-modal');
+      return document.body.classList.contains('lf-busy')
+        || (modal && modal.style.display !== 'none')
+        || !!document.querySelector('.lf-local-modal:not([hidden])');
+    }
+    function lfScrollLockAllowed(target) {
+      if (!target || typeof target.closest !== 'function') return false;
+      return !!target.closest('#lf-modal-content, .lf-local-modal');
+    }
+    ['wheel', 'touchmove'].forEach(function(evtName) {
+      document.addEventListener(evtName, function(e) {
+        if (!lfScrollLockActive() || lfScrollLockAllowed(e.target)) return;
+        if (e.cancelable) e.preventDefault();
+      }, { passive: false });
     });
 
     // Escape listener for every modal system and dropdown.
@@ -469,7 +610,10 @@
       var elt = evt.detail && evt.detail.elt;
       if (elt && elt.dataset.lfLoading === '1') { delete elt.dataset.lfLoading; window.lfHideLoading(); }
     });
-    document.body.addEventListener('htmx:afterSwap', window.lfWrapSelects);
+    document.body.addEventListener('htmx:afterSwap', function() {
+      if (window.lfWrapSelects) window.lfWrapSelects();
+      if (window.lfWrapPasswords) window.lfWrapPasswords();
+    });
 
     // Toast messages carried by a normal redirect (?toast_msg=...).
     (function() {

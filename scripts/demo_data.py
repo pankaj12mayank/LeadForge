@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.config import settings
 from app.db import SessionLocal
 from app.models import (
     AuditLog,
@@ -74,6 +75,10 @@ LEADS = [
 
 
 def main() -> None:
+    if settings.is_prod:
+        raise SystemExit(
+            "scripts.demo_data is for local demos only; refusing to run with APP_ENV=prod."
+        )
     db = SessionLocal()
     try:
         org = db.query(Organization).filter(Organization.name == "Admin Org").first()

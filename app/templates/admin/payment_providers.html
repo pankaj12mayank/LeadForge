@@ -29,17 +29,17 @@
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:12px;">
       <span style="color:var(--mut);font-weight:700;">{{ key_label }}</span>
       <span class="mono lf-secret-value" style="color:var(--fg);flex:1;text-align:right;margin-right:8px;">{{ p.secret_mask if p.has_secret else 'not set' }}</span>
-      {% if p.has_secret %}<button type="button" class="lf-pay-reveal" data-reveal="/admin/payment-providers/{{ p.id }}/reveal" data-field="key_id" data-mask="{{ p.secret_mask }}" style="border:1px solid var(--line);border-radius:8px;background:var(--surf);color:var(--fg);min-height:30px;padding:4px 9px;cursor:pointer;">Reveal</button>{% endif %}
+      {% if p.has_secret %}<button type="button" class="lf-pay-reveal" data-reveal="/admin/payment-providers/{{ p.id }}/reveal" data-field="key_id" data-mask="{{ p.secret_mask }}" title="Hover to reveal" aria-label="Reveal {{ key_label }}" style="display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;background:var(--surf);color:var(--mut);width:30px;height:30px;padding:0;cursor:pointer;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>{% endif %}
     </div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:12px;">
       <span style="color:var(--mut);font-weight:700;">{{ secret_label }}</span>
       <span class="mono lf-secret-value" style="color:var(--fg);flex:1;text-align:right;margin-right:8px;">{{ p.api_secret_mask if p.has_api_secret else 'not set' }}</span>
-      {% if p.has_api_secret %}<button type="button" class="lf-pay-reveal" data-reveal="/admin/payment-providers/{{ p.id }}/reveal" data-field="key_secret" data-mask="{{ p.api_secret_mask }}" style="border:1px solid var(--line);border-radius:8px;background:var(--surf);color:var(--fg);min-height:30px;padding:4px 9px;cursor:pointer;">Reveal</button>{% endif %}
+      {% if p.has_api_secret %}<button type="button" class="lf-pay-reveal" data-reveal="/admin/payment-providers/{{ p.id }}/reveal" data-field="key_secret" data-mask="{{ p.api_secret_mask }}" title="Hover to reveal" aria-label="Reveal {{ secret_label }}" style="display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;background:var(--surf);color:var(--mut);width:30px;height:30px;padding:0;cursor:pointer;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>{% endif %}
     </div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:12px;">
       <span style="color:var(--mut);font-weight:700;">Webhook secret</span>
       <span class="mono lf-secret-value" style="color:var(--fg);flex:1;text-align:right;margin-right:8px;">{{ p.webhook_secret_mask if p.has_webhook_secret else 'not set' }}</span>
-      {% if p.has_webhook_secret %}<button type="button" class="lf-pay-reveal" data-reveal="/admin/payment-providers/{{ p.id }}/reveal" data-field="webhook_secret" data-mask="{{ p.webhook_secret_mask }}" style="border:1px solid var(--line);border-radius:8px;background:var(--surf);color:var(--fg);min-height:30px;padding:4px 9px;cursor:pointer;">Reveal</button>{% endif %}
+      {% if p.has_webhook_secret %}<button type="button" class="lf-pay-reveal" data-reveal="/admin/payment-providers/{{ p.id }}/reveal" data-field="webhook_secret" data-mask="{{ p.webhook_secret_mask }}" title="Hover to reveal" aria-label="Reveal webhook secret" style="display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;background:var(--surf);color:var(--mut);width:30px;height:30px;padding:0;cursor:pointer;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>{% endif %}
     </div>
   </div>
 
@@ -52,19 +52,19 @@
 
   <div class="lf-ws-actions">
     <form method="post" action="/admin/payment-providers/{{ p.id }}/test" style="margin:0;">
-      <button type="submit" class="lf-btn lf-ghost" style="min-height:38px;padding:8px 12px;">Test gateway</button>
+      <button type="submit" class="lf-btn lf-secondary" style="min-height:38px;padding:8px 14px;border-radius:10px;font-size:13px;font-weight:700;">Test gateway</button>
     </form>
-    <button type="button" class="lf-btn lf-ghost" onclick="lfTogglePayEdit('{{ p.id }}')" style="min-height:38px;padding:8px 12px;">Edit credentials</button>
-    <a href="/admin/payments" class="lf-btn lf-ghost" style="min-height:38px;padding:8px 12px;text-decoration:none;">View transactions</a>
+    <button type="button" class="lf-btn lf-secondary" onclick="lfTogglePayEdit('{{ p.id }}')" style="min-height:38px;padding:8px 14px;border-radius:10px;font-size:13px;font-weight:700;">Edit credentials</button>
+    <a href="/admin/payments" class="lf-btn lf-secondary" style="min-height:38px;padding:8px 14px;border-radius:10px;font-size:13px;font-weight:700;text-decoration:none;">View transactions</a>
   </div>
 
   <div id="lf-pay-{{ p.id }}" hidden style="border-top:1px solid var(--line);padding-top:14px;">
     <form method="post" action="/admin/payment-providers/{{ p.id }}/edit" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;" data-lf-confirm="Save payment gateway credentials/settings? Checkout behavior may change." data-lf-confirm-title="Save gateway settings">
       <label class="lf-field">Name <input class="lf-in" name="display_name" value="{{ p.name }}" required></label>
       <label class="lf-field">Base URL <input class="lf-in" name="base_url" value="{{ p.base_url }}"></label>
-      <label class="lf-field">{{ key_label }} <input class="lf-in" name="key_id" type="password" placeholder="{{ p.secret_mask or 'new ' ~ key_label|lower }}" autocomplete="new-password"></label>
-      <label class="lf-field">{{ secret_label }} <input class="lf-in" name="key_secret" type="password" placeholder="{{ p.api_secret_mask or 'unchanged' }}" autocomplete="new-password"></label>
-      <label class="lf-field">Webhook secret <input class="lf-in" name="webhook_secret" type="password" placeholder="{{ p.webhook_secret_mask or 'unchanged' }}" autocomplete="new-password"></label>
+      <label class="lf-field">{{ key_label }} <input class="lf-in" name="key_id" type="password" placeholder="{{ p.secret_mask or 'new ' ~ key_label|lower }}" {% if p.has_secret %}data-reveal-url="/admin/payment-providers/{{ p.id }}/reveal" data-reveal-field="key_id"{% endif %} autocomplete="new-password"></label>
+      <label class="lf-field">{{ secret_label }} <input class="lf-in" name="key_secret" type="password" placeholder="{{ p.api_secret_mask or 'unchanged' }}" {% if p.has_api_secret %}data-reveal-url="/admin/payment-providers/{{ p.id }}/reveal" data-reveal-field="key_secret"{% endif %} autocomplete="new-password"></label>
+      <label class="lf-field">Webhook secret <input class="lf-in" name="webhook_secret" type="password" placeholder="{{ p.webhook_secret_mask or 'unchanged' }}" {% if p.has_webhook_secret %}data-reveal-url="/admin/payment-providers/{{ p.id }}/reveal" data-reveal-field="webhook_secret"{% endif %} autocomplete="new-password"></label>
       <input type="hidden" name="config_json" value="{{ p.config_json|tojson }}">
       <label class="lf-check" style="display:flex;align-items:center;gap:8px;"><input type="checkbox" name="enabled" value="on" {{ 'checked' if p.enabled else '' }}> Enabled</label>
       <label class="lf-check" style="display:flex;align-items:center;gap:8px;"><input type="checkbox" name="is_default" value="on" {{ 'checked' if p.is_default else '' }}> Use as default gateway</label>
@@ -100,7 +100,7 @@
         <div><span class="lf-ws-dot {{ 'on' if providers|selectattr('key','equalto','razorpay')|selectattr('has_webhook_secret')|list else '' }}"></span> &nbsp;Webhook secret stored</div>
         <div><span class="lf-ws-dot {{ 'on' if gateway_configs.get('razorpay') and gateway_configs['razorpay'].configured else '' }}"></span> &nbsp;Checkout {{ 'ready' if gateway_configs.get('razorpay') and gateway_configs['razorpay'].configured else 'not configured' }}</div>
         <div class="mono" id="lf-webhook-razorpay" style="padding:9px;border:1px dashed var(--line);border-radius:9px;background:var(--bg);color:var(--fg);font-size:11px;overflow-wrap:anywhere;">{{ webhook_urls.get('razorpay') }}</div>
-        <div><button type="button" class="lf-btn lf-ghost" onclick="lfCopyWebhook('lf-webhook-razorpay')" style="min-height:34px;padding:6px 10px;">Copy URL</button></div>
+        <div><button type="button" class="lf-btn lf-secondary" onclick="lfCopyWebhook('lf-webhook-razorpay')" style="min-height:34px;padding:6px 12px;border-radius:8px;font-size:12px;font-weight:700;">Copy URL</button></div>
       </div>
     </div>
     <div class="lf-ws-card">
@@ -112,7 +112,7 @@
         <div><span class="lf-ws-dot {{ 'on' if gateway_configs.get('stripe') and gateway_configs['stripe'].configured else '' }}"></span> &nbsp;Checkout {{ 'ready' if gateway_configs.get('stripe') and gateway_configs['stripe'].configured else 'not configured' }}</div>
         <div>Webhook endpoint: <span class="mono">/billing/webhook/stripe</span></div>
         <div class="mono" id="lf-webhook-stripe" style="padding:9px;border:1px dashed var(--line);border-radius:9px;background:var(--bg);color:var(--fg);font-size:11px;overflow-wrap:anywhere;">{{ webhook_urls.get('stripe') }}</div>
-        <div><button type="button" class="lf-btn lf-ghost" onclick="lfCopyWebhook('lf-webhook-stripe')" style="min-height:34px;padding:6px 10px;">Copy URL</button></div>
+        <div><button type="button" class="lf-btn lf-secondary" onclick="lfCopyWebhook('lf-webhook-stripe')" style="min-height:34px;padding:6px 12px;border-radius:8px;font-size:12px;font-weight:700;">Copy URL</button></div>
       </div>
     </div>
   </div>

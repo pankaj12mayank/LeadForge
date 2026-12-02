@@ -67,9 +67,13 @@ Config readiness is checked by `python scripts/launch_readiness.py`; external la
 | `TRUSTED_PROXY_CIDRS` | proxy CIDRs allowed to set `X-Forwarded-For` for rate limiting |
 | `METRICS_TOKEN` | high-entropy token; protects `/ops/metrics` |
 | `LF_DISABLE_EMBEDDED_WORKER` | `1` when running a dedicated worker process |
+| `ADMIN_EMAIL` | first system-owner login; set before the first seed/deploy |
+| `ADMIN_PASSWORD` | strong, unique password (seed refuses weak prod values) |
 | `SENTRY_DSN` | optional error tracking DSN |
 
 Prod startup rejects weak secrets, local DB defaults, non-HTTPS `BASE_URL`, and EU/UK launch without sign-off.
+
+When web and worker run as separate services, both must use the **same** `SECRET_KEY` (Render's `leadforge-shared` env-var group handles this). Provider credentials and webhook secrets are encrypted with a key derived from it, so a mismatched worker key silently breaks enrichment and webhook delivery.
 
 ## 4. Stripe (global primary)
 
